@@ -27,6 +27,7 @@ struct DevicesListView: View {
     @State private var searchText = ""
     @State private var filterMode: DeviceFilterMode = .online
     @State private var sortMode: DeviceSortMode = .speed
+    @State private var devicePendingDelete: KnownDevice?
 
     private var filteredDevices: [MergedDevice] {
         let merged = store.mergedDevices(from: knownDevices)
@@ -44,6 +45,7 @@ struct DevicesListView: View {
             guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
             let q = searchText.lowercased()
             return item.displayName.lowercased().contains(q)
+                || item.known.deviceModel.lowercased().contains(q)
                 || item.ipAddress.lowercased().contains(q)
                 || item.macAddress.lowercased().contains(q)
                 || (item.known.vendorName?.lowercased().contains(q) ?? false)
@@ -92,6 +94,27 @@ struct DevicesListView: View {
             }
         }
         .navigationTitle("Devices")
+        .alert(
+            "Forget “\(devicePendingDelete?.displayName ?? "Device")”?",
+            isPresented: Binding(
+                get: { devicePendingDelete != nil },
+                set: { if !$0 { devicePendingDelete = nil } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) {
+                devicePendingDelete = nil
+            }
+            Button("Forget", role: .destructive) {
+                if let target = devicePendingDelete {
+                    store.deleteDevice(target)
+                }
+                devicePendingDelete = nil
+            }
+        } message: {
+            if let target = devicePendingDelete {
+                Text("This removes the saved record for \(target.macAddress) from iNetwork.")
+            }
+        }
     }
 
     private var toolbarBar: some View {
@@ -116,7 +139,7 @@ struct DevicesListView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search name, IP, MAC, vendor…", text: $searchText)
+                TextField("Search name, model, IP, MAC…", text: $searchText)
                     .textFieldStyle(.plain)
                     .frame(width: 200)
                 if !searchText.isEmpty {
@@ -157,13 +180,6 @@ struct DevicesListView: View {
                     Text(device.displayName)
                         .font(.body.weight(.semibold))
 
-                    if device.known.hasCustomName {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.tint)
-                            .help("Saved permanently in iNetwork — won't disappear when Tenda resets.")
-                    }
-
                     if device.isThisMac {
                         badge("This Mac", color: .blue)
                     }
@@ -180,10 +196,17 @@ struct DevicesListView: View {
                 }
 
                 HStack(spacing: 8) {
-                    Text(device.ipAddress.isEmpty ? "Offline" : device.ipAddress)
+                    if device.isOnline && !device.ipAddress.isEmpty {
+                        Text(device.ipAddress)
+                    } else {
+                        Text("Offline")
+                    }
                     Text("•")
                     Text(device.macAddress)
-                    if let vendor = device.known.vendorName {
+                    if !device.known.deviceModel.isEmpty && device.known.deviceModel != device.displayName {
+                        Text("•")
+                        Text(device.known.deviceModel)
+                    } else if let vendor = device.known.vendorName {
                         Text("•")
                         Text(vendor)
                     }
@@ -214,11 +237,11 @@ struct DevicesListView: View {
             }
 
             Menu {
-                Button("Rename & Edit Details…") {
+                Button("Edit Device…") {
                     onSelectDevice(device.known)
                 }
                 Divider()
-                Menu("Quick Speed Limit") {
+                Menu("Speed Limit") {
                     Button("Unlimited") {
                         Task { await store.quickSetLimit(device: device.known, downloadKBps: 0, uploadKBps: 0) }
                     }
@@ -238,6 +261,9 @@ struct DevicesListView: View {
                 Divider()
                 Button(device.isBlocked ? "Unblock Internet Access" : "Block Internet Access", role: device.isBlocked ? nil : .destructive) {
                     Task { await store.quickToggleBlock(device: device.known) }
+                }
+                Button("Forget Device…", role: .destructive) {
+                    devicePendingDelete = device.known
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")

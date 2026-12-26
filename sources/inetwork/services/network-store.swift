@@ -18,7 +18,12 @@ struct MergedDevice: Identifiable {
     var isOnline: Bool { live != nil && !(live?.isBlocked ?? false) }
     var isBlocked: Bool { live?.isBlocked ?? known.isBlocked }
     var displayName: String { known.displayName }
-    var ipAddress: String { live?.ipAddress.isEmpty == false ? (live?.ipAddress ?? known.lastIPAddress) : known.lastIPAddress }
+    var ipAddress: String {
+        if let liveIP = live?.ipAddress, !liveIP.isEmpty {
+            return liveIP
+        }
+        return known.lastIPAddress
+    }
     var downloadSpeedKBps: Double { live?.downloadSpeedKBps ?? 0 }
     var uploadSpeedKBps: Double { live?.uploadSpeedKBps ?? 0 }
     var activeDownloadLimitKBps: Int { live?.downloadLimitKBps ?? known.savedDownloadLimitKBps }
@@ -29,12 +34,10 @@ struct MergedDevice: Identifiable {
 @Observable
 @MainActor
 final class NetworkStore {
-    var adapterKind: RouterAdapterKind = .tendaF3
     var routerHost: String = UserDefaults.standard.string(forKey: "routerHost") ?? AppConfig.defaultRouterHost
     var pollingInterval: TimeInterval = AppConfig.defaultPollingInterval
     var isPollingEnabled: Bool = true
     var notifyOnUnknownDevice: Bool = UserDefaults.standard.object(forKey: "notifyOnUnknownDevice") as? Bool ?? true
-    var showSpeedsInMenuBar: Bool = UserDefaults.standard.object(forKey: "showSpeedsInMenuBar") as? Bool ?? true
 
     private(set) var overview: RouterOverview = .empty
     private(set) var liveDevicesByMAC: [String: LiveDevice] = [:]
@@ -46,7 +49,6 @@ final class NetworkStore {
 
     private var modelContext: ModelContext?
     private var tendaAdapter: TendaRouterAdapter
-    private var mockAdapter: MockRouterAdapter
     private var pollingTask: Task<Void, Never>?
     private var previousOnlineMACs: Set<String> = []
     private var hasCompletedInitialPoll = false
@@ -54,17 +56,13 @@ final class NetworkStore {
     private var lastAutoRestoreAttempt: [String: Date] = [:]
 
     var activeAdapter: any RouterAdapter {
-        switch adapterKind {
-        case .tendaF3: tendaAdapter
-        case .mock: mockAdapter
-        }
+        tendaAdapter
     }
 
     init() {
         let savedHost = UserDefaults.standard.string(forKey: "routerHost") ?? AppConfig.defaultRouterHost
         let savedPassword = KeychainService.loadPassword(account: savedHost)
         self.tendaAdapter = TendaRouterAdapter(host: savedHost, password: savedPassword)
-        self.mockAdapter = MockRouterAdapter()
     }
 
     func attachModelContext(_ context: ModelContext) {
@@ -73,12 +71,11 @@ final class NetworkStore {
         startPolling()
     }
 
-    func updateConnectionSettings(host: String, password: String?, kind: RouterAdapterKind) {
+    func updateConnectionSettings(host: String, password: String?) {
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalHost = trimmedHost.isEmpty ? AppConfig.defaultRouterHost : trimmedHost
 
         self.routerHost = finalHost
-        self.adapterKind = kind
         UserDefaults.standard.set(finalHost, forKey: "routerHost")
 
         if let password {
@@ -162,7 +159,6 @@ final class NetworkStore {
     private func reconcileWithDatabase(_ snapshot: RouterSnapshot) {
         guard let context = modelContext else { return }
 
-        // Persist speed sample every poll (capped to keep SQLite lean)
         let sample = SpeedSample(
             timestamp: snapshot.fetchedAt,
             totalDownloadKBps: snapshot.overview.totalDownloadKBps,
@@ -176,6 +172,14 @@ final class NetworkStore {
 
         let allLive = snapshot.onlineDevices + snapshot.blockedDevices
         let currentOnlineMACs = Set(snapshot.onlineDevices.map(\.macAddress))
+        let claimedOnlineIPs = Set(snapshot.onlineDevices.map(\.ipAddress).filter { !$0.isEmpty })
+
+        // Clear stale duplicate IPs from offline devices when an online device has been assigned that IP by DHCP
+        for known in existingDevices where !currentOnlineMACs.contains(known.macAddress) {
+            if claimedOnlineIPs.contains(known.lastIPAddress) {
+                known.lastIPAddress = ""
+            }
+        }
 
         for live in allLive {
             let mac = live.macAddress
@@ -192,19 +196,34 @@ final class NetworkStore {
                 if known.vendorName == nil, let vendor {
                     known.vendorName = vendor
                 }
+                if known.deviceModel.isEmpty {
+                    let inferred = OuiVendorService.shared.inferModel(
+                        hostname: live.routerHostname,
+                        vendor: vendor ?? known.vendorName,
+                        isThisMac: live.isThisMac
+                    )
+                    if !inferred.isEmpty {
+                        known.deviceModel = inferred
+                    }
+                }
 
-                // Auto-restore check: if Tenda forgot our saved custom name or dropped our speed limit!
-                if known.autoReapplyToRouter && !live.isBlocked {
+                // Always auto-restore saved name and speed limits if Tenda forgets them
+                if !live.isBlocked {
                     checkAndAutoRestore(known: known, live: live)
                 }
             } else {
-                // Brand-new device discovered!
                 let initialRemark = live.routerRemark.trimmingCharacters(in: .whitespacesAndNewlines)
                 let initialCustomName: String? = (
                     !initialRemark.isEmpty &&
                     initialRemark.caseInsensitiveCompare("Unknown") != .orderedSame &&
                     initialRemark != live.routerHostname
                 ) ? initialRemark : nil
+
+                let inferredModel = OuiVendorService.shared.inferModel(
+                    hostname: live.routerHostname,
+                    vendor: vendor,
+                    isThisMac: live.isThisMac
+                )
 
                 let guessedCategory = OuiVendorService.shared.guessCategory(
                     hostname: initialCustomName ?? live.routerHostname,
@@ -219,11 +238,11 @@ final class NetworkStore {
                     lastIPAddress: live.ipAddress,
                     vendorName: vendor,
                     category: guessedCategory,
+                    deviceModel: inferredModel,
                     isTrusted: live.isThisMac,
                     savedDownloadLimitKBps: live.downloadLimitKBps,
                     savedUploadLimitKBps: live.uploadLimitKBps,
                     isBlocked: live.isBlocked,
-                    autoReapplyToRouter: true,
                     firstSeenAt: snapshot.fetchedAt,
                     lastSeenAt: snapshot.fetchedAt
                 )
@@ -281,7 +300,6 @@ final class NetworkStore {
 
     private func checkAndAutoRestore(known: KnownDevice, live: LiveDevice) {
         let mac = known.macAddress
-        // Cooldown of 30s per MAC so we never spam the router
         if let lastAttempt = lastAutoRestoreAttempt[mac], Date.now.timeIntervalSince(lastAttempt) < 30 {
             return
         }
@@ -340,33 +358,30 @@ final class NetworkStore {
 
     func saveDeviceChanges(
         device: KnownDevice,
-        customName: String,
+        name: String,
         category: DeviceCategory,
-        notes: String,
+        deviceModel: String,
         isTrusted: Bool,
         downloadLimitKBps: Int,
         uploadLimitKBps: Int,
-        isBlocked: Bool,
-        autoReapply: Bool
+        isBlocked: Bool
     ) async throws {
-        let trimmedName = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedModel = deviceModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let previousName = device.displayName
         let nameChanged = (device.customName ?? "") != trimmedName
         let limitChanged = device.savedDownloadLimitKBps != downloadLimitKBps || device.savedUploadLimitKBps != uploadLimitKBps
         let blockChanged = device.isBlocked != isBlocked
 
-        // 1. Always save locally first so the user NEVER loses their custom name or notes
         device.customName = trimmedName.isEmpty ? nil : trimmedName
         device.category = category
-        device.notes = notes
+        device.deviceModel = trimmedModel
         device.isTrusted = isTrusted
         device.savedDownloadLimitKBps = max(0, downloadLimitKBps)
         device.savedUploadLimitKBps = max(0, uploadLimitKBps)
         device.isBlocked = isBlocked
-        device.autoReapplyToRouter = autoReapply
         try? modelContext?.save()
 
-        // 2. Push to router
         let update = DevicePolicyUpdate(
             macAddress: device.macAddress,
             customName: device.customName,
@@ -381,7 +396,7 @@ final class NetworkStore {
                 type: .deviceRenamed,
                 mac: device.macAddress,
                 deviceName: device.displayName,
-                message: "Renamed “\(previousName)” → “\(device.displayName)” (saved permanently)."
+                message: "Renamed “\(previousName)” → “\(device.displayName)”."
             )
         }
         if limitChanged {
@@ -404,18 +419,27 @@ final class NetworkStore {
         await refreshNow()
     }
 
+    func deleteDevice(_ device: KnownDevice) {
+        guard let context = modelContext else { return }
+        let name = device.displayName
+        let mac = device.macAddress
+        lastAutoRestoreAttempt.removeValue(forKey: mac)
+        context.delete(device)
+        try? context.save()
+        flashBanner("Removed “\(name)” from remembered devices.")
+    }
+
     func quickSetLimit(device: KnownDevice, downloadKBps: Int, uploadKBps: Int) async {
         do {
             try await saveDeviceChanges(
                 device: device,
-                customName: device.customName ?? "",
+                name: device.customName ?? "",
                 category: device.category,
-                notes: device.notes,
+                deviceModel: device.deviceModel,
                 isTrusted: device.isTrusted,
                 downloadLimitKBps: downloadKBps,
                 uploadLimitKBps: uploadKBps,
-                isBlocked: false,
-                autoReapply: device.autoReapplyToRouter
+                isBlocked: false
             )
             flashBanner("Updated \(device.displayName) limit to \(NetworkFormatting.formatLimit(kbps: downloadKBps))")
         } catch {
@@ -428,27 +452,18 @@ final class NetworkStore {
             let nextBlocked = !device.isBlocked
             try await saveDeviceChanges(
                 device: device,
-                customName: device.customName ?? "",
+                name: device.customName ?? "",
                 category: device.category,
-                notes: device.notes,
+                deviceModel: device.deviceModel,
                 isTrusted: device.isTrusted,
                 downloadLimitKBps: device.savedDownloadLimitKBps,
                 uploadLimitKBps: device.savedUploadLimitKBps,
-                isBlocked: nextBlocked,
-                autoReapply: device.autoReapplyToRouter
+                isBlocked: nextBlocked
             )
             flashBanner(nextBlocked ? "Blocked \(device.displayName)" : "Unblocked \(device.displayName)")
         } catch {
             connectionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
-    }
-
-    func simulateRouterWipeInDemo() async {
-        guard adapterKind == .mock else { return }
-        await mockAdapter.simulateRouterMemoryWipe()
-        lastAutoRestoreAttempt.removeAll()
-        flashBanner("Simulated Tenda memory wipe — watch iNetwork auto-restore saved names & limits!")
-        await refreshNow()
     }
 
     func rebootRouter() async throws {

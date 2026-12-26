@@ -6,27 +6,26 @@ struct DeviceDetailSheet: View {
 
     let device: KnownDevice
 
-    @State private var customName: String
+    @State private var name: String
     @State private var category: DeviceCategory
-    @State private var notes: String
+    @State private var deviceModel: String
     @State private var isTrusted: Bool
     @State private var downloadLimitKBps: Int
     @State private var uploadLimitKBps: Int
     @State private var isBlocked: Bool
-    @State private var autoReapplyToRouter: Bool
     @State private var isSaving = false
     @State private var saveError: String?
+    @State private var showForgetConfirm = false
 
     init(device: KnownDevice) {
         self.device = device
-        _customName = State(initialValue: device.customName ?? "")
+        _name = State(initialValue: device.customName ?? "")
         _category = State(initialValue: device.category)
-        _notes = State(initialValue: device.notes)
+        _deviceModel = State(initialValue: device.deviceModel)
         _isTrusted = State(initialValue: device.isTrusted)
         _downloadLimitKBps = State(initialValue: device.savedDownloadLimitKBps)
         _uploadLimitKBps = State(initialValue: device.savedUploadLimitKBps)
         _isBlocked = State(initialValue: device.isBlocked)
-        _autoReapplyToRouter = State(initialValue: device.autoReapplyToRouter)
     }
 
     private var live: LiveDevice? {
@@ -44,12 +43,21 @@ struct DeviceDetailSheet: View {
                     .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(customName.isEmpty ? device.displayName : customName)
+                    Text(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? device.displayName : name)
                         .font(.title3.weight(.semibold))
-                    Text("\(device.macAddress) • \(live?.ipAddress ?? device.lastIPAddress)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                    HStack(spacing: 6) {
+                        Text(device.macAddress)
+                        if let ip = live?.ipAddress, !ip.isEmpty {
+                            Text("•")
+                            Text(ip)
+                        } else if !device.lastIPAddress.isEmpty {
+                            Text("•")
+                            Text(device.lastIPAddress)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
                 }
                 Spacer()
 
@@ -69,20 +77,18 @@ struct DeviceDetailSheet: View {
             Divider()
 
             Form {
-                Section("Persistent Identity (Never Forgotten)") {
-                    TextField("Custom Device Name", text: $customName, prompt: Text("e.g., Hamza's iPhone, Living Room TV"))
-                    Picker("Device Category", selection: $category) {
+                Section("Identity") {
+                    TextField("Name", text: $name, prompt: Text("e.g., Hamza's Phone"))
+                    Picker("Device", selection: $category) {
                         ForEach(DeviceCategory.allCases) { item in
                             Label(item.displayName, systemImage: item.symbolName).tag(item)
                         }
                     }
+                    TextField("Model", text: $deviceModel, prompt: Text("e.g., iPhone 15 Pro, Galaxy S23"))
                     Toggle("Trusted Device", isOn: $isTrusted)
-                    Toggle("Auto-restore name & speed limits if Tenda forgets them", isOn: $autoReapplyToRouter)
-                    TextField("Notes", text: $notes, prompt: Text("Optional owner or room notes"), axis: .vertical)
-                        .lineLimit(2...4)
                 }
 
-                Section("Bandwidth Control (Speed Limits)") {
+                Section("Bandwidth Control") {
                     Toggle("Block Internet Access", isOn: $isBlocked)
                         .tint(.red)
 
@@ -92,15 +98,15 @@ struct DeviceDetailSheet: View {
                     }
                 }
 
-                Section("Hardware & Discovery Info") {
+                Section("Hardware Info") {
                     LabeledContent("MAC Address", value: device.macAddress)
                     LabeledContent("Router Hostname", value: device.lastRouterHostname)
                     if let vendor = device.vendorName {
-                        LabeledContent("Manufacturer (OUI)", value: vendor)
+                        LabeledContent("Manufacturer", value: vendor)
                     }
                     if device.isRandomizedMAC {
                         Label(
-                            "This device is using a randomized Private Wi-Fi Address. If it rotates its MAC later, turn off Private Wi-Fi Address on that device for this home Wi-Fi.",
+                            "This device is using a randomized MAC address. Switch it to Device MAC in its Wi-Fi settings so it always keeps the same identity on your home network.",
                             systemImage: "exclamationmark.shield"
                         )
                         .font(.caption)
@@ -122,12 +128,16 @@ struct DeviceDetailSheet: View {
             Divider()
 
             HStack {
+                Button("Forget Device", role: .destructive) {
+                    showForgetConfirm = true
+                }
+
+                Spacer()
+
                 Button("Cancel") {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
-
-                Spacer()
 
                 Button {
                     save()
@@ -135,7 +145,7 @@ struct DeviceDetailSheet: View {
                     if isSaving {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("Save & Sync to Router")
+                        Text("Save")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -144,7 +154,16 @@ struct DeviceDetailSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 560, height: 640)
+        .frame(width: 560, height: 620)
+        .alert("Forget “\(device.displayName)”?", isPresented: $showForgetConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Forget", role: .destructive) {
+                store.deleteDevice(device)
+                dismiss()
+            }
+        } message: {
+            Text("This removes the saved record for \(device.macAddress) from iNetwork. If the device reconnects later, it will be discovered again as a new device.")
+        }
     }
 
     private func save() {
@@ -154,14 +173,13 @@ struct DeviceDetailSheet: View {
             do {
                 try await store.saveDeviceChanges(
                     device: device,
-                    customName: customName,
+                    name: name,
                     category: category,
-                    notes: notes,
+                    deviceModel: deviceModel,
                     isTrusted: isTrusted,
                     downloadLimitKBps: downloadLimitKBps,
                     uploadLimitKBps: uploadLimitKBps,
-                    isBlocked: isBlocked,
-                    autoReapply: autoReapplyToRouter
+                    isBlocked: isBlocked
                 )
                 dismiss()
             } catch {

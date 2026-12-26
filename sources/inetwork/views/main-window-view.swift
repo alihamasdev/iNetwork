@@ -74,7 +74,7 @@ struct MainWindowView: View {
                 Circle()
                     .fill(store.overview.isConnected && store.connectionError == nil ? Color.green : Color.red)
                     .frame(width: 8, height: 8)
-                Text(store.adapterKind == .mock ? "Demo Mode" : store.routerHost)
+                Text(store.routerHost)
                     .font(.caption.weight(.medium))
                 Spacer()
                 Text("↓ \(NetworkFormatting.formatCompactSpeed(kbps: store.overview.totalDownloadKBps))")

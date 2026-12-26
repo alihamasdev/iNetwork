@@ -9,12 +9,11 @@ final class KnownDevice {
     var lastIPAddress: String
     var vendorName: String?
     var categoryRaw: String
-    var notes: String
+    var deviceModel: String = ""
     var isTrusted: Bool
     var savedDownloadLimitKBps: Int
     var savedUploadLimitKBps: Int
     var isBlocked: Bool
-    var autoReapplyToRouter: Bool
     var firstSeenAt: Date
     var lastSeenAt: Date
 
@@ -25,12 +24,11 @@ final class KnownDevice {
         lastIPAddress: String = "",
         vendorName: String? = nil,
         category: DeviceCategory = .unknown,
-        notes: String = "",
+        deviceModel: String = "",
         isTrusted: Bool = false,
         savedDownloadLimitKBps: Int = 0,
         savedUploadLimitKBps: Int = 0,
         isBlocked: Bool = false,
-        autoReapplyToRouter: Bool = true,
         firstSeenAt: Date = .now,
         lastSeenAt: Date = .now
     ) {
@@ -40,12 +38,11 @@ final class KnownDevice {
         self.lastIPAddress = lastIPAddress
         self.vendorName = vendorName
         self.categoryRaw = category.rawValue
-        self.notes = notes
+        self.deviceModel = deviceModel
         self.isTrusted = isTrusted
         self.savedDownloadLimitKBps = savedDownloadLimitKBps
         self.savedUploadLimitKBps = savedUploadLimitKBps
         self.isBlocked = isBlocked
-        self.autoReapplyToRouter = autoReapplyToRouter
         self.firstSeenAt = firstSeenAt
         self.lastSeenAt = lastSeenAt
     }
@@ -58,6 +55,9 @@ final class KnownDevice {
     var displayName: String {
         if let custom = customName?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
             return custom
+        }
+        if !deviceModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return deviceModel
         }
         let host = lastRouterHostname.trimmingCharacters(in: .whitespacesAndNewlines)
         if !host.isEmpty && host.caseInsensitiveCompare("Unknown") != .orderedSame {

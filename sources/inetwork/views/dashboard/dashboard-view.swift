@@ -113,14 +113,6 @@ struct DashboardView: View {
                         .frame(width: 9, height: 9)
                     Text(store.overview.routerName)
                         .font(.title2.weight(.semibold))
-                    if store.adapterKind == .mock {
-                        Text("DEMO MODE")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(.orange.opacity(0.18), in: Capsule())
-                            .foregroundStyle(.orange)
-                    }
                 }
                 Text("Gateway \(store.overview.lanIP) • Firmware \(store.overview.firmwareVersion)")
                     .font(.caption)
@@ -128,15 +120,6 @@ struct DashboardView: View {
             }
 
             Spacer()
-
-            if store.adapterKind == .mock {
-                Button {
-                    Task { await store.simulateRouterWipeInDemo() }
-                } label: {
-                    Label("Simulate Router Reset", systemImage: "arrow.counterclockwise")
-                }
-                .help("Wipes router-side aliases & limits in Demo Mode so you can watch iNetwork auto-restore them.")
-            }
 
             Button {
                 Task { await store.refreshNow() }
@@ -273,8 +256,8 @@ struct DashboardView: View {
             Text(message)
                 .font(.callout)
             Spacer()
-            Button("Demo Mode") {
-                store.updateConnectionSettings(host: store.routerHost, password: nil, kind: .mock)
+            Button("Retry") {
+                Task { await store.refreshNow() }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)

@@ -27,15 +27,5 @@ struct INetworkApp: App {
         }
         .modelContainer(sharedContainer)
         .defaultSize(width: 1120, height: 740)
-
-        MenuBarExtra {
-            MenuBarPopoverView()
-                .environment(store)
-                .modelContainer(sharedContainer)
-        } label: {
-            MenuBarLabelView()
-                .environment(store)
-        }
-        .menuBarExtraStyle(.window)
     }
 }

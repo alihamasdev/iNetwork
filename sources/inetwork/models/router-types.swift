@@ -165,7 +165,7 @@ enum RouterError: LocalizedError, Sendable {
         case .authenticationFailed:
             "The router rejected the admin password. Double-check your password in Router Settings and try again."
         case .invalidResponse(let endpoint):
-            "The router returned an unexpected response from \(endpoint). Check your router connection or switch to Demo Mode to inspect the UI."
+            "The router returned an unexpected response from \(endpoint). Check your Wi-Fi connection to \(AppConfig.defaultRouterHost) and try again."
         case .saveFailed(let action, let reason):
             "Couldn’t \(action) on the router (\(reason)). Your local settings were kept—try saving again."
         }
