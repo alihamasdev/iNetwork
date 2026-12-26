@@ -4,6 +4,7 @@ import SwiftUI
 enum SidebarDestination: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case devices = "Devices"
+    case diagnostics = "Diagnostics & Scan"
     case routerSettings = "Router Settings"
     case activity = "Activity Log"
 
@@ -13,6 +14,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
         case .devices: "laptopcomputer.and.iphone"
+        case .diagnostics: "dot.radiowaves.left.and.right"
         case .routerSettings: "wifi.router"
         case .activity: "clock.arrow.circlepath"
         }
@@ -46,6 +48,8 @@ struct MainWindowView: View {
                     )
                 case .devices:
                     DevicesListView(onSelectDevice: { selectedDevice = $0 })
+                case .diagnostics:
+                    DiagnosticsView(onSelectDevice: { selectedDevice = $0 })
                 case .routerSettings:
                     RouterSettingsView()
                 case .activity:
