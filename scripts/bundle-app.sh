@@ -9,12 +9,14 @@ CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-echo "Building ${APP_NAME} (${CONFIG})..."
+echo "Building ${APP_NAME} (${CONFIG}, arm64 Apple Silicon, macOS 27.3 SDK)..."
 cd "${ROOT_DIR}"
-swift build -c "${CONFIG}"
+SDK_VER="$(xcrun --show-sdk-version)"
+swift build --arch arm64 -c "${CONFIG}" \
+  -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "${SDK_VER}"
 
-BIN_PATH="$(swift build -c "${CONFIG}" --show-bin-path)/${APP_NAME}"
-BUNDLE_RES_PATH="$(swift build -c "${CONFIG}" --show-bin-path)/${APP_NAME}_${APP_NAME}.bundle"
+BIN_PATH="$(swift build --arch arm64 -c "${CONFIG}" --show-bin-path)/${APP_NAME}"
+BUNDLE_RES_PATH="$(swift build --arch arm64 -c "${CONFIG}" --show-bin-path)/${APP_NAME}_${APP_NAME}.bundle"
 
 rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
@@ -26,6 +28,12 @@ if [ -d "${BUNDLE_RES_PATH}" ]; then
   cp -R "${BUNDLE_RES_PATH}" "${RESOURCES_DIR}/"
 fi
 
-codesign --force --deep --sign - --entitlements "${ROOT_DIR}/resources/iNetwork.entitlements" "${APP_DIR}" 2>/dev/null || true
+SIGN_ID="$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development:/ {print $2; exit}')"
+if [ -n "${SIGN_ID}" ]; then
+  echo "Signing with: ${SIGN_ID}"
+  codesign --force --deep --sign "${SIGN_ID}" --entitlements "${ROOT_DIR}/resources/iNetwork.entitlements" "${APP_DIR}"
+else
+  codesign --force --deep --sign - --entitlements "${ROOT_DIR}/resources/iNetwork.entitlements" "${APP_DIR}" 2>/dev/null || true
+fi
 
 echo "Bundled successfully at: ${APP_DIR}"

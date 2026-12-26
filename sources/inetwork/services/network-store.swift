@@ -31,13 +31,50 @@ struct MergedDevice: Identifiable {
     var isThisMac: Bool { live?.isThisMac ?? false }
 }
 
+enum DeviceSortMode: String, CaseIterable, Identifiable, Sendable {
+    case ipAddress = "IP Address"
+    case downloadSpeed = "Download Speed"
+    case uploadSpeed = "Upload Speed"
+
+    var id: String { rawValue }
+}
+
 @Observable
 @MainActor
 final class NetworkStore {
-    var routerHost: String = UserDefaults.standard.string(forKey: "routerHost") ?? AppConfig.defaultRouterHost
+    var routerHost: String
     var pollingInterval: TimeInterval = AppConfig.defaultPollingInterval
-    var isPollingEnabled: Bool = true
     var notifyOnUnknownDevice: Bool = UserDefaults.standard.object(forKey: "notifyOnUnknownDevice") as? Bool ?? true
+    var deviceSortMode: DeviceSortMode = {
+        if let raw = UserDefaults.standard.string(forKey: "deviceSortMode"),
+           let parsed = DeviceSortMode(rawValue: raw) {
+            return parsed
+        }
+        return .ipAddress
+    }() {
+        didSet {
+            UserDefaults.standard.set(deviceSortMode.rawValue, forKey: "deviceSortMode")
+        }
+    }
+
+    var appearance: AppAppearance = {
+        if let raw = UserDefaults.standard.string(forKey: "appAppearance"),
+           let parsed = AppAppearance(rawValue: raw) {
+            return parsed
+        }
+        return .system
+    }() {
+        didSet {
+            UserDefaults.standard.set(appearance.rawValue, forKey: "appAppearance")
+            onAppearanceChange?(appearance)
+        }
+    }
+
+    var onAppearanceChange: ((AppAppearance) -> Void)?
+
+    private(set) var isWindowActive: Bool = true
+    private(set) var activeDestination: SidebarDestination = .status
+    var requiresAdminPasswordPrompt: Bool = false
 
     private(set) var overview: RouterOverview = .empty
     private(set) var liveDevicesByMAC: [String: LiveDevice] = [:]
@@ -60,9 +97,18 @@ final class NetworkStore {
     }
 
     init() {
-        let savedHost = UserDefaults.standard.string(forKey: "routerHost") ?? AppConfig.defaultRouterHost
-        let savedPassword = KeychainService.loadPassword(account: savedHost)
-        self.tendaAdapter = TendaRouterAdapter(host: savedHost, password: savedPassword)
+        let savedHost = UserDefaults.standard.string(forKey: "routerHost")
+        let detectedGateway = GatewayDiscoveryService.detectDefaultGateway()
+        let resolvedHost = (savedHost?.isEmpty == false ? savedHost : nil) ?? detectedGateway ?? AppConfig.defaultRouterHost
+        self.routerHost = resolvedHost
+        let savedPassword = KeychainService.loadPassword(account: resolvedHost)
+        self.tendaAdapter = TendaRouterAdapter(host: resolvedHost, password: savedPassword)
+    }
+
+    func resetToDetectedGateway() {
+        let detected = GatewayDiscoveryService.detectDefaultGateway() ?? AppConfig.defaultRouterHost
+        UserDefaults.standard.removeObject(forKey: "routerHost")
+        updateConnectionSettings(host: detected, password: KeychainService.loadPassword(account: detected), persistCustomHost: false)
     }
 
     func attachModelContext(_ context: ModelContext) {
@@ -71,17 +117,20 @@ final class NetworkStore {
         startPolling()
     }
 
-    func updateConnectionSettings(host: String, password: String?) {
+    func updateConnectionSettings(host: String, password: String?, persistCustomHost: Bool = true) {
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalHost = trimmedHost.isEmpty ? AppConfig.defaultRouterHost : trimmedHost
+        let finalHost = trimmedHost.isEmpty ? (GatewayDiscoveryService.detectDefaultGateway() ?? AppConfig.defaultRouterHost) : trimmedHost
 
         self.routerHost = finalHost
-        UserDefaults.standard.set(finalHost, forKey: "routerHost")
+        if persistCustomHost {
+            UserDefaults.standard.set(finalHost, forKey: "routerHost")
+        }
 
         if let password {
             KeychainService.savePassword(password, account: finalHost)
         }
 
+        requiresAdminPasswordPrompt = false
         hasCompletedInitialPoll = false
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
@@ -93,15 +142,29 @@ final class NetworkStore {
         }
     }
 
+    func setWindowActive(_ active: Bool) {
+        isWindowActive = active
+        if active && activeDestination.needsLivePolling {
+            Task { await refreshNow() }
+        }
+    }
+
+    func setActiveDestination(_ destination: SidebarDestination) {
+        activeDestination = destination
+        if isWindowActive && destination.needsLivePolling {
+            Task { await refreshNow() }
+        }
+    }
+
     func startPolling() {
         pollingTask?.cancel()
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { break }
-                if self.isPollingEnabled {
+                if self.isWindowActive && self.activeDestination.needsLivePolling {
                     await self.refreshNow()
                 }
-                let sleepNs = UInt64(max(1.0, self.pollingInterval) * 1_000_000_000)
+                let sleepNs = UInt64(max(1.5, self.pollingInterval) * 1_000_000_000)
                 try? await Task.sleep(nanoseconds: sleepNs)
             }
         }
@@ -120,6 +183,18 @@ final class NetworkStore {
             }
             connectionError = nil
             processSnapshot(snapshot)
+        } catch let routerError as RouterError {
+            if case .authenticationRequired = routerError {
+                requiresAdminPasswordPrompt = true
+            } else if case .authenticationFailed = routerError {
+                requiresAdminPasswordPrompt = true
+            }
+            let message = routerError.errorDescription ?? routerError.localizedDescription
+            if !wasDisconnected {
+                wasDisconnected = true
+                recordEvent(type: .connectionLost, message: message)
+            }
+            connectionError = message
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if !wasDisconnected {
@@ -172,11 +247,13 @@ final class NetworkStore {
 
         let allLive = snapshot.onlineDevices + snapshot.blockedDevices
         let currentOnlineMACs = Set(snapshot.onlineDevices.map(\.macAddress))
+        let currentBlockedMACs = Set(snapshot.blockedDevices.map(\.macAddress))
         let claimedOnlineIPs = Set(snapshot.onlineDevices.map(\.ipAddress).filter { !$0.isEmpty })
 
-        // Clear stale duplicate IPs from offline devices when an online device has been assigned that IP by DHCP
-        for known in existingDevices where !currentOnlineMACs.contains(known.macAddress) {
-            if claimedOnlineIPs.contains(known.lastIPAddress) {
+        // Sync authoritative router blacklist state & clear stale duplicate IPs on offline devices
+        for known in existingDevices {
+            known.isBlocked = currentBlockedMACs.contains(known.macAddress)
+            if !currentOnlineMACs.contains(known.macAddress) && claimedOnlineIPs.contains(known.lastIPAddress) {
                 known.lastIPAddress = ""
             }
         }
@@ -421,12 +498,10 @@ final class NetworkStore {
 
     func deleteDevice(_ device: KnownDevice) {
         guard let context = modelContext else { return }
-        let name = device.displayName
         let mac = device.macAddress
         lastAutoRestoreAttempt.removeValue(forKey: mac)
         context.delete(device)
         try? context.save()
-        flashBanner("Removed “\(name)” from remembered devices.")
     }
 
     func quickSetLimit(device: KnownDevice, downloadKBps: Int, uploadKBps: Int) async {

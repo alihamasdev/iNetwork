@@ -33,12 +33,12 @@ enum NetworkFormatting {
 
     static func formatSpeed(kbps: Double) -> String {
         let clamped = max(0, kbps)
-        if clamped >= 1024 {
+        if clamped >= 1_048_576 {
+            return String(format: "%.2f GB/s", clamped / 1_048_576.0)
+        } else if clamped >= 1024 {
             return String(format: "%.2f MB/s", clamped / 1024.0)
         } else if clamped >= 100 {
             return String(format: "%.0f KB/s", clamped)
-        } else if clamped >= 10 {
-            return String(format: "%.1f KB/s", clamped)
         } else {
             return String(format: "%.1f KB/s", clamped)
         }

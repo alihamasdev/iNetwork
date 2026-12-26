@@ -4,6 +4,7 @@ struct WifiSettingsView: View {
     @Environment(NetworkStore.self) private var store
 
     @State private var settings: WifiSettings?
+    @State private var originalSettings: WifiSettings?
     @State private var isLoading = false
     @State private var isSaving = false
     @State private var showPassword = false
@@ -11,68 +12,158 @@ struct WifiSettingsView: View {
     @State private var successMessage: String?
     @State private var showConfirmAlert = false
 
-    private let securityModes = [
-        ("wpa2-psk", "WPA2-PSK (Recommended)"),
-        ("wpawpa2-psk", "WPA/WPA2-PSK Mixed"),
-        ("none", "None (Open Network)")
+    private let securityOptions: [(title: String, value: String)] = [
+        ("WPA2-PSK", "wpa2-psk"),
+        ("WPA/WPA2-PSK", "wpawpa2-psk"),
+        ("None (Open)", "none")
     ]
 
-    private let channels = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]
+    private let channelOptions: [(title: String, value: String)] = [
+        ("Auto", "0"),
+        ("Channel 1", "1"), ("Channel 2", "2"), ("Channel 3", "3"),
+        ("Channel 4", "4"), ("Channel 5", "5"), ("Channel 6", "6"),
+        ("Channel 7", "7"), ("Channel 8", "8"), ("Channel 9", "9"),
+        ("Channel 10", "10"), ("Channel 11", "11")
+    ]
+
+    private let bandwidthOptions: [(title: String, value: String)] = [
+        ("Auto (20/40 MHz)", "auto"),
+        ("20 MHz", "20"),
+        ("40 MHz", "40")
+    ]
+
+    private let powerOptions: [(title: String, value: String)] = [
+        ("High", "high"),
+        ("Medium", "middle"),
+        ("Low", "low")
+    ]
+
+    private var hasBasicChanges: Bool {
+        guard let current = settings, let original = originalSettings else { return false }
+        return current.ssid != original.ssid
+            || current.password != original.password
+            || current.securityMode != original.securityMode
+            || current.hideSSID != original.hideSSID
+    }
+
+    private var hasParameterChanges: Bool {
+        guard let current = settings, let original = originalSettings else { return false }
+        return current.channel != original.channel
+            || current.bandwidth != original.bandwidth
+            || current.powerLevel != original.powerLevel
+    }
 
     var body: some View {
         Group {
             if isLoading && settings == nil {
-                ProgressView("Loading Wi-Fi settings from router…")
+                ProgressView("Loading wireless settings…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let current = settings {
                 Form {
-                    Section("Wireless Network") {
-                        Toggle("Enable Wi-Fi Radio", isOn: binding(\.isEnabled, default: current.isEnabled))
-                        TextField("Wi-Fi Name (SSID)", text: binding(\.ssid, default: current.ssid))
-                        Toggle("Hide Wi-Fi Network Name", isOn: binding(\.hideSSID, default: current.hideSSID))
-
-                        Picker("Security Mode", selection: binding(\.securityMode, default: current.securityMode)) {
-                            ForEach(securityModes, id: \.0) { value, label in
-                                Text(label).tag(value)
-                            }
+                    Section {
+                        SettingsRow("Wi-Fi Name", detail: "The network name visible to devices.") {
+                            TextField("", text: binding(\.ssid, default: current.ssid), prompt: Text("SSID"))
+                                .labelsHidden()
+                                .textFieldStyle(.plain)
+                                .multilineTextAlignment(.trailing)
+                                .font(.system(size: 13))
+                                .padding(.trailing, 4)
+                                .frame(width: 220)
                         }
 
                         if current.securityMode != "none" {
-                            HStack {
-                                if showPassword {
-                                    TextField("Wi-Fi Password", text: binding(\.password, default: current.password))
-                                } else {
-                                    SecureField("Wi-Fi Password", text: binding(\.password, default: current.password))
+                            SettingsRow("Wi-Fi Password", detail: "Required to connect to this Wi-Fi network.") {
+                                HStack(spacing: 6) {
+                                    Group {
+                                        if showPassword {
+                                            TextField("", text: binding(\.password, default: current.password), prompt: Text("Password"))
+                                                .labelsHidden()
+                                        } else {
+                                            SecureField("", text: binding(\.password, default: current.password), prompt: Text("Password"))
+                                                .labelsHidden()
+                                        }
+                                    }
+                                    .textFieldStyle(.plain)
+                                    .multilineTextAlignment(.trailing)
+                                    .font(.system(size: 13))
+
+                                    Button {
+                                        showPassword.toggle()
+                                    } label: {
+                                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                Button {
-                                    showPassword.toggle()
-                                } label: {
-                                    Image(systemName: showPassword ? "eye.slash" : "eye")
-                                }
-                                .buttonStyle(.borderless)
+                                .padding(.trailing, 4)
+                                .frame(width: 220)
                             }
+                        }
+
+                        SettingsRow("Security Mode", detail: "WPA2-PSK is recommended for modern devices.") {
+                            DropSelect("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
+                        }
+
+                        SettingsRow("Hide Wi-Fi", detail: "Devices must type the network name manually to connect.") {
+                            Toggle("Hide Wi-Fi", isOn: binding(\.hideSSID, default: current.hideSSID))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                        }
+
+                        HStack(spacing: 8) {
+                            Spacer()
+                            Button("Cancel") {
+                                revertBasicChanges()
+                            }
+                            .buttonStyle(.appButton(.secondary))
+                            .disabled(!hasBasicChanges || isSaving)
+
+                            Button {
+                                showConfirmAlert = true
+                            } label: {
+                                if isSaving {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Text("Save")
+                                }
+                            }
+                            .buttonStyle(.appButton(.primary))
+                            .disabled(!hasBasicChanges || isSaving)
                         }
                     }
 
-                    Section("Radio & Channel") {
-                        Picker("Channel", selection: binding(\.channel, default: current.channel)) {
-                            ForEach(channels, id: \.self) { ch in
-                                Text(ch == "0" ? "Auto" : "Channel \(ch)").tag(ch)
+                    Section("Wireless Parameters") {
+                        SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
+                            DropSelect("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
+                        }
+                        SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
+                            DropSelect("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
+                        }
+                        SettingsRow("Transmit Power", detail: "Signal strength broadcast by the router.") {
+                            DropSelect("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
+                        }
+
+                        HStack(spacing: 8) {
+                            Spacer()
+                            Button("Cancel") {
+                                revertParameterChanges()
                             }
-                        }
-                        LabeledContent("Active Channel", value: "Channel \(current.currentChannel)")
+                            .buttonStyle(.appButton(.secondary))
+                            .disabled(!hasParameterChanges || isSaving)
 
-                        Picker("Channel Bandwidth", selection: binding(\.bandwidth, default: current.bandwidth)) {
-                            Text("Auto (20/40 MHz)").tag("auto")
-                            Text("20 MHz").tag("20")
-                            Text("40 MHz").tag("40")
-                        }
-                        LabeledContent("Active Bandwidth", value: "\(current.currentBandwidth) MHz")
-
-                        Picker("Transmit Power", selection: binding(\.powerLevel, default: current.powerLevel)) {
-                            Text("High").tag("high")
-                            Text("Medium").tag("middle")
-                            Text("Low").tag("low")
+                            Button {
+                                showConfirmAlert = true
+                            } label: {
+                                if isSaving {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Text("Save")
+                                }
+                            }
+                            .buttonStyle(.appButton(.primary))
+                            .disabled(!hasParameterChanges || isSaving)
                         }
                     }
 
@@ -89,59 +180,50 @@ struct WifiSettingsView: View {
                                 .foregroundStyle(.green)
                         }
                     }
-
-                    Section {
-                        HStack {
-                            Button("Reload from Router") {
-                                Task { await load() }
-                            }
-                            .disabled(isLoading || isSaving)
-
-                            Spacer()
-
-                            Button {
-                                showConfirmAlert = true
-                            } label: {
-                                if isSaving {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Apply Wi-Fi Settings")
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isSaving)
-                        }
-                    }
                 }
                 .formStyle(.grouped)
+                .font(.system(size: 13))
             } else {
                 ContentUnavailableView(
-                    "Unable to Load Wi-Fi Settings",
+                    "Unable to Load Wireless Settings",
                     systemImage: "wifi.exclamationmark",
-                    description: Text(errorMessage ?? "Connect to your Tenda router to view and edit Wi-Fi settings.")
+                    description: Text(errorMessage ?? "Connect to your Tenda router to edit wireless settings.")
                 )
             }
         }
         .task {
             await load()
         }
-        .alert("Apply Wi-Fi Changes?", isPresented: $showConfirmAlert) {
+        .alert("Save Wireless Settings?", isPresented: $showConfirmAlert) {
             Button("Cancel", role: .cancel) {}
-            Button("Apply") {
+            Button("Save") {
                 Task { await save() }
             }
         } message: {
-            Text("Updating Wi-Fi settings will briefly disconnect wireless devices while the router restarts its Wi-Fi radio.")
+            Text("Applying wireless changes will briefly reconnect Wi-Fi devices.")
         }
     }
 
     private func binding<T>(_ keyPath: WritableKeyPath<WifiSettings, T>, default defaultValue: T) -> Binding<T> {
         Binding(
             get: { settings?[keyPath: keyPath] ?? defaultValue },
-            set: { newValue in
-                settings?[keyPath: keyPath] = newValue
-            }
+            set: { settings?[keyPath: keyPath] = $0 }
         )
+    }
+
+    private func revertBasicChanges() {
+        guard let original = originalSettings else { return }
+        settings?.ssid = original.ssid
+        settings?.password = original.password
+        settings?.securityMode = original.securityMode
+        settings?.hideSSID = original.hideSSID
+    }
+
+    private func revertParameterChanges() {
+        guard let original = originalSettings else { return }
+        settings?.channel = original.channel
+        settings?.bandwidth = original.bandwidth
+        settings?.powerLevel = original.powerLevel
     }
 
     private func load() async {
@@ -149,7 +231,9 @@ struct WifiSettingsView: View {
         errorMessage = nil
         successMessage = nil
         do {
-            settings = try await store.activeAdapter.fetchWifiSettings()
+            let loaded = try await store.activeAdapter.fetchWifiSettings()
+            settings = loaded
+            originalSettings = loaded
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -163,7 +247,8 @@ struct WifiSettingsView: View {
         successMessage = nil
         do {
             try await store.activeAdapter.updateWifiSettings(current)
-            successMessage = "Wi-Fi settings saved to router."
+            originalSettings = current
+            successMessage = "Wireless settings updated on your router."
             await store.refreshNow()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
