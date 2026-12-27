@@ -50,6 +50,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         syncToolbarAndStore()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        store.setWindowOpen(true)
     }
 
     func openSettings() {
@@ -398,15 +399,15 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
     // MARK: - NSWindowDelegate
 
-    func windowDidBecomeKey(_ notification: Notification) {
-        store.setWindowActive(true)
+    func windowDidMiniaturize(_ notification: Notification) {
+        store.setWindowOpen(false)
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        store.setWindowActive(false)
+    func windowDidDeminiaturize(_ notification: Notification) {
+        store.setWindowOpen(true)
     }
 
     func windowWillClose(_ notification: Notification) {
-        store.setWindowActive(false)
+        store.setWindowOpen(false)
     }
 }

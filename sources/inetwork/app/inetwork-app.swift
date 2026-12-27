@@ -90,8 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Respect user's configured Background Check interval (30s..300s)
-        let configuredInterval = max(30, UserDefaults.standard.integer(forKey: "backgroundPollingInterval"))
+        // Respect user's configured Background Check interval (30s..180s)
+        let configuredInterval = min(180, max(30, UserDefaults.standard.integer(forKey: "backgroundPollingInterval")))
         let lastCheck = UserDefaults.standard.double(forKey: "lastBackgroundCheckAt")
         let now = Date.now.timeIntervalSince1970
         if lastCheck > 0 && (now - lastCheck) < Double(configuredInterval - 2) {
@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let savedPassword = KeychainService.loadPassword(account: gateway)
             let adapter = TendaRouterAdapter(host: gateway, password: savedPassword)
 
-            if let snapshot = try? await adapter.fetchSnapshot() {
+            if let snapshot = try? await adapter.fetchQos() {
                 let existing = (try? context.fetch(FetchDescriptor<KnownDevice>())) ?? []
                 let knownMACs = Set(existing.map(\.macAddress))
 

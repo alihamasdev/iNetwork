@@ -57,12 +57,15 @@ final class NetworkStore {
 
     var backgroundPollingInterval: Int = {
         let saved = UserDefaults.standard.integer(forKey: "backgroundPollingInterval")
-        return saved >= 30 ? saved : 30
+        let valid = [30, 60, 90, 120, 150, 180]
+        if valid.contains(saved) { return saved }
+        if saved > 180 { return 180 }
+        return 30
     }() {
         didSet {
             UserDefaults.standard.set(backgroundPollingInterval, forKey: "backgroundPollingInterval")
             syncBackgroundAgent()
-            startPolling()
+            startQosPolling()
         }
     }
 
@@ -70,7 +73,7 @@ final class NetworkStore {
         didSet {
             UserDefaults.standard.set(notifyOnUnknownDevice, forKey: "notifyOnUnknownDevice")
             syncBackgroundAgent()
-            startPolling()
+            startQosPolling()
         }
     }
     var deviceSortMode: DeviceSortMode = {
@@ -100,7 +103,7 @@ final class NetworkStore {
 
     var onAppearanceChange: ((AppAppearance) -> Void)?
 
-    private(set) var isWindowActive: Bool = true
+    private(set) var isWindowOpen: Bool = true
     private(set) var activeDestination: SidebarDestination = .status
     var requiresAdminPasswordPrompt: Bool = false
 
@@ -108,7 +111,9 @@ final class NetworkStore {
     private(set) var liveDevicesByMAC: [String: LiveDevice] = [:]
     private(set) var liveSpeedHistory: [LiveSpeedPoint] = []
     private(set) var lastUpdatedAt: Date?
-    private(set) var isRefreshing: Bool = false
+    private(set) var isRefreshingStatus: Bool = false
+    private(set) var isRefreshingQos: Bool = false
+    var isRefreshing: Bool { isRefreshingStatus || isRefreshingQos }
     private(set) var connectionError: String?
     private(set) var statusBanner: String?
     private(set) var compatibility: RouterCompatibility = .supportedTenda
@@ -116,7 +121,8 @@ final class NetworkStore {
 
     private var modelContext: ModelContext?
     private var tendaAdapter: TendaRouterAdapter
-    private var pollingTask: Task<Void, Never>?
+    private var statusPollingTask: Task<Void, Never>?
+    private var qosPollingTask: Task<Void, Never>?
     private let pathMonitor = NWPathMonitor()
     private let pathQueue = DispatchQueue(label: "com.inetwork.path-monitor")
     private var previousOnlineMACs: Set<String> = []
@@ -180,9 +186,10 @@ final class NetworkStore {
         let savedPassword = KeychainService.loadPassword(account: detected)
         Task {
             await tendaAdapter.configure(host: detected, password: savedPassword)
-            if isWindowActive && activeDestination.needsLivePolling {
+            if isWindowOpen {
                 await refreshNow()
             }
+            startPolling()
         }
     }
 
@@ -199,6 +206,7 @@ final class NetworkStore {
         if result == .supportedTenda {
             connectionError = nil
             await refreshNow()
+            startPolling()
         }
     }
 
@@ -263,48 +271,80 @@ final class NetworkStore {
         )
     }
 
-    func setWindowActive(_ active: Bool) {
-        isWindowActive = active
-        if active && activeDestination.needsLivePolling {
-            Task { await refreshNow() }
-        }
+    func setWindowOpen(_ open: Bool) {
+        guard isWindowOpen != open else { return }
+        isWindowOpen = open
         startPolling()
     }
 
     func setActiveDestination(_ destination: SidebarDestination) {
+        guard activeDestination != destination else { return }
+        let wasDevices = (activeDestination == .devices)
+        let isDevices = (destination == .devices)
         activeDestination = destination
-        if isWindowActive && destination.needsLivePolling {
-            Task { await refreshNow() }
+        // Only switch QoS polling rate when entering or leaving Devices;
+        // Status polling continues uninterrupted across all pages.
+        if wasDevices != isDevices {
+            startQosPolling()
         }
-        startPolling()
     }
 
     func startPolling() {
-        pollingTask?.cancel()
-        pollingTask = Task { [weak self] in
+        startStatusPolling()
+        startQosPolling()
+    }
+
+    /// Live Refresh for `/goform/getStatus`: runs whenever the window is open and router is supported.
+    /// Stops only when minimized, closed (red traffic light), or router is unsupported.
+    func startStatusPolling() {
+        statusPollingTask?.cancel()
+        statusPollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { break }
 
-                let shouldLivePoll = self.isWindowActive
-                    && self.activeDestination.needsLivePolling
+                let shouldPollStatus = self.isWindowOpen
                     && self.compatibility == .supportedTenda
 
-                let shouldBackgroundPoll = !shouldLivePoll
+                if shouldPollStatus {
+                    await self.refreshStatusNow()
+                    let sleepNs = UInt64(max(1.0, self.pollingInterval) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: sleepNs)
+                } else {
+                    return
+                }
+            }
+        }
+    }
+
+    /// Dual-rate polling for `/goform/getQos`:
+    /// - Live Refresh rate (1-5s) ONLY when window is open AND on the Devices page.
+    /// - Background Check rate (30s-5m) everywhere else when New Device Alerts is ON.
+    /// - Idle (0 requests) when not on Devices and New Device Alerts is OFF.
+    func startQosPolling() {
+        qosPollingTask?.cancel()
+        qosPollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { break }
+
+                let shouldLiveQosPoll = self.isWindowOpen
+                    && self.activeDestination == .devices
+                    && self.compatibility == .supportedTenda
+
+                let shouldBackgroundQosPoll = !shouldLiveQosPoll
                     && self.notifyOnUnknownDevice
                     && self.compatibility == .supportedTenda
 
-                if shouldLivePoll {
-                    await self.refreshNow()
+                if shouldLiveQosPoll {
+                    await self.refreshQosNow()
                     let sleepNs = UInt64(max(1.0, self.pollingInterval) * 1_000_000_000)
                     try? await Task.sleep(nanoseconds: sleepNs)
-                } else if shouldBackgroundPoll {
+                } else if shouldBackgroundQosPoll {
                     let sleepNs = UInt64(max(30, self.backgroundPollingInterval) * 1_000_000_000)
                     try? await Task.sleep(nanoseconds: sleepNs)
                     if !Task.isCancelled && self.notifyOnUnknownDevice && self.compatibility == .supportedTenda {
-                        await self.refreshNow()
+                        await self.refreshQosNow()
                     }
                 } else {
-                    // Idle until state changes (setWindowActive / setActiveDestination restarts this task)
                     return
                 }
             }
@@ -312,25 +352,57 @@ final class NetworkStore {
     }
 
     func refreshNow() async {
+        await refreshStatusNow()
+        if activeDestination == .devices {
+            await refreshQosNow()
+        }
+    }
+
+    func refreshStatusNow() async {
         syncDetectedGatewayIfAuto()
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+        guard !isRefreshingStatus else { return }
+        isRefreshingStatus = true
+        defer { isRefreshingStatus = false }
 
         do {
-            let snapshot = try await activeAdapter.fetchSnapshot()
-            if wasDisconnected {
-                wasDisconnected = false
-                recordEvent(type: .connectionRestored, message: "Reconnected to router at \(routerHost).")
-            }
-            connectionError = nil
-            compatibility = .supportedTenda
-            processSnapshot(snapshot)
-            if !hasVerifiedLoginPasswordState {
-                hasVerifiedLoginPasswordState = true
-                Task { await clearStaleKeychainPasswordIfRemoved() }
-            }
-        } catch let routerError as RouterError {
+            let snapshot = try await activeAdapter.fetchStatus()
+            markConnectedIfNeeded()
+            processStatusSnapshot(snapshot)
+        } catch {
+            await handleRouterError(error)
+        }
+    }
+
+    func refreshQosNow() async {
+        syncDetectedGatewayIfAuto()
+        guard !isRefreshingQos else { return }
+        isRefreshingQos = true
+        defer { isRefreshingQos = false }
+
+        do {
+            let snapshot = try await activeAdapter.fetchQos()
+            markConnectedIfNeeded()
+            processQosSnapshot(snapshot)
+        } catch {
+            await handleRouterError(error)
+        }
+    }
+
+    private func markConnectedIfNeeded() {
+        if wasDisconnected {
+            wasDisconnected = false
+            recordEvent(type: .connectionRestored, message: "Reconnected to router at \(routerHost).")
+        }
+        connectionError = nil
+        compatibility = .supportedTenda
+        if !hasVerifiedLoginPasswordState {
+            hasVerifiedLoginPasswordState = true
+            Task { await clearStaleKeychainPasswordIfRemoved() }
+        }
+    }
+
+    private func handleRouterError(_ error: Error) async {
+        if let routerError = error as? RouterError {
             if case .authenticationRequired = routerError {
                 compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true
@@ -338,7 +410,6 @@ final class NetworkStore {
                 compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true
             } else {
-                // Non-auth failure (unreachable or invalid response) -> fingerprint gateway to explain why
                 let detectedIP = isUsingCustomHost ? routerHost : GatewayDiscoveryService.detectDefaultGateway()
                 let fingerprinted = await RouterFingerprintService.detect(gatewayIP: detectedIP)
                 compatibility = fingerprinted
@@ -349,7 +420,7 @@ final class NetworkStore {
                 recordEvent(type: .connectionLost, message: message)
             }
             connectionError = message
-        } catch {
+        } else {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if !wasDisconnected {
                 wasDisconnected = true
@@ -359,18 +430,9 @@ final class NetworkStore {
         }
     }
 
-    private func processSnapshot(_ snapshot: RouterSnapshot) {
+    private func processStatusSnapshot(_ snapshot: RouterStatusSnapshot) {
         overview = snapshot.overview
         lastUpdatedAt = snapshot.fetchedAt
-
-        var newLiveMap: [String: LiveDevice] = [:]
-        for dev in snapshot.onlineDevices {
-            newLiveMap[dev.macAddress] = dev
-        }
-        for dev in snapshot.blockedDevices {
-            newLiveMap[dev.macAddress] = dev
-        }
-        liveDevicesByMAC = newLiveMap
 
         let point = LiveSpeedPoint(
             timestamp: snapshot.fetchedAt,
@@ -382,21 +444,36 @@ final class NetworkStore {
             liveSpeedHistory.removeFirst(liveSpeedHistory.count - AppConfig.maxLiveChartPoints)
         }
 
-        reconcileWithDatabase(snapshot)
+        if let context = modelContext {
+            let sample = SpeedSample(
+                timestamp: snapshot.fetchedAt,
+                totalDownloadKBps: snapshot.overview.totalDownloadKBps,
+                totalUploadKBps: snapshot.overview.totalUploadKBps,
+                onlineDeviceCount: snapshot.overview.onlineCount
+            )
+            context.insert(sample)
+            try? context.save()
+        }
     }
 
-    private func reconcileWithDatabase(_ snapshot: RouterSnapshot) {
+    private func processQosSnapshot(_ snapshot: RouterQosSnapshot) {
+        var newLiveMap: [String: LiveDevice] = [:]
+        for dev in snapshot.onlineDevices {
+            newLiveMap[dev.macAddress] = dev
+        }
+        for dev in snapshot.blockedDevices {
+            newLiveMap[dev.macAddress] = dev
+        }
+        liveDevicesByMAC = newLiveMap
+
+        reconcileQosWithDatabase(snapshot)
+    }
+
+    private func reconcileQosWithDatabase(_ snapshot: RouterQosSnapshot) {
         guard let context = modelContext else { return }
 
-        let sample = SpeedSample(
-            timestamp: snapshot.fetchedAt,
-            totalDownloadKBps: snapshot.overview.totalDownloadKBps,
-            totalUploadKBps: snapshot.overview.totalUploadKBps,
-            onlineDeviceCount: snapshot.overview.onlineCount
-        )
-        context.insert(sample)
-
         let existingDevices = (try? context.fetch(FetchDescriptor<KnownDevice>())) ?? []
+        let shouldNotifyNewDevices = hasCompletedInitialPoll || !existingDevices.isEmpty
         var byMAC: [String: KnownDevice] = Dictionary(uniqueKeysWithValues: existingDevices.map { ($0.macAddress, $0) })
 
         let allLive = snapshot.onlineDevices + snapshot.blockedDevices
@@ -480,7 +557,7 @@ final class NetworkStore {
                 context.insert(newKnown)
                 byMAC[mac] = newKnown
 
-                if hasCompletedInitialPoll {
+                if shouldNotifyNewDevices {
                     recordEvent(
                         type: .deviceJoined,
                         mac: mac,
@@ -647,7 +724,7 @@ final class NetworkStore {
             )
         }
 
-        await refreshNow()
+        await refreshQosNow()
     }
 
     func deleteDevice(_ device: KnownDevice) {

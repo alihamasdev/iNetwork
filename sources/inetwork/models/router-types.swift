@@ -70,45 +70,29 @@ struct LiveDevice: Identifiable, Sendable, Equatable {
 }
 
 struct RouterOverview: Sendable, Equatable {
-    let routerName: String
-    let firmwareVersion: String
-    let wanType: String
-    let wanIP: String
-    let wanGateway: String
-    let wanMask: String
-    let wanDNS1: String
-    let wanDNS2: String
-    let wanMAC: String
-    let lanIP: String
-    let uptimeSeconds: Int
     let onlineCount: Int
     let blockedCount: Int
     let totalDownloadKBps: Double
     let totalUploadKBps: Double
     let isConnected: Bool
+    let hasInternet: Bool
 
     static let empty = RouterOverview(
-        routerName: "Tenda Router",
-        firmwareVersion: "—",
-        wanType: "—",
-        wanIP: "—",
-        wanGateway: "—",
-        wanMask: "—",
-        wanDNS1: "—",
-        wanDNS2: "—",
-        wanMAC: "—",
-        lanIP: AppConfig.defaultRouterHost,
-        uptimeSeconds: 0,
         onlineCount: 0,
         blockedCount: 0,
         totalDownloadKBps: 0,
         totalUploadKBps: 0,
-        isConnected: false
+        isConnected: false,
+        hasInternet: false
     )
 }
 
-struct RouterSnapshot: Sendable, Equatable {
+struct RouterStatusSnapshot: Sendable, Equatable {
     let overview: RouterOverview
+    let fetchedAt: Date
+}
+
+struct RouterQosSnapshot: Sendable, Equatable {
     let onlineDevices: [LiveDevice]
     let blockedDevices: [LiveDevice]
     let localhostIP: String

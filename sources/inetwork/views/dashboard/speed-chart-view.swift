@@ -4,8 +4,71 @@ import SwiftUI
 struct SpeedChartView: View {
     let points: [LiveSpeedPoint]
 
+    private var yAxisTicks: [Double] {
+        let peak = points.reduce(0.0) { max($0, max($1.downloadKBps, $1.uploadKBps)) }
+
+        if peak <= 512 {
+            return [0, 128, 256, 384, 512]
+        } else if peak <= 768 {
+            return [0, 128, 256, 384, 512, 640, 768]
+        } else if peak <= 1024 {
+            return [0, 128, 256, 384, 512, 640, 768, 896, 1024]
+        } else if peak <= 2048 {
+            return [0, 512, 1024, 1536, 2048]
+        } else if peak <= 3072 {
+            return [0, 1024, 2048, 3072]
+        }
+
+        let peakMB = ceil(peak / 1024.0)
+        let stepMB: Double
+        if peakMB <= 5 {
+            stepMB = 1
+        } else if peakMB <= 10 {
+            stepMB = 2
+        } else if peakMB <= 25 {
+            stepMB = 5
+        } else if peakMB <= 50 {
+            stepMB = 10
+        } else {
+            stepMB = ceil(peakMB / 40.0) * 10
+        }
+
+        let topMB = ceil(peakMB / stepMB) * stepMB
+        var ticks: [Double] = [0]
+        var current = stepMB
+        while current <= topMB {
+            ticks.append(current * 1024.0)
+            current += stepMB
+        }
+        return ticks
+    }
+
+    private var yAxisUpperBound: Double {
+        yAxisTicks.last ?? 512
+    }
+
+    private func formatAxisLabel(kbps: Double) -> String {
+        if kbps <= 0 {
+            return "0 KB"
+        } else if kbps >= 1_048_576 {
+            let gb = kbps / 1_048_576.0
+            if gb.truncatingRemainder(dividingBy: 1) == 0 {
+                return "\(Int(gb)) GB"
+            }
+            return String(format: "%.1f GB", gb)
+        } else if kbps >= 1024 {
+            let mb = kbps / 1024.0
+            if mb.truncatingRemainder(dividingBy: 1) == 0 {
+                return "\(Int(mb)) MB"
+            }
+            return String(format: "%.1f MB", mb)
+        } else {
+            return "\(Int(kbps.rounded())) KB"
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 24) {
             HStack {
                 Spacer()
                 HStack(spacing: 14) {
@@ -17,7 +80,7 @@ struct SpeedChartView: View {
                         .foregroundStyle(.orange)
                 }
             }
-            .padding(.bottom, 4)
+            .padding(.bottom, 6)
 
             if points.isEmpty {
                 VStack(spacing: 6) {
@@ -29,7 +92,7 @@ struct SpeedChartView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 190)
+                .frame(height: 280)
             } else {
                 Chart {
                     ForEach(points) { point in
@@ -82,24 +145,20 @@ struct SpeedChartView: View {
                         .interpolationMethod(.catmullRom)
                     }
                 }
+                .chartYScale(domain: 0 ... yAxisUpperBound)
                 .chartYAxis {
-                    AxisMarks(position: .leading) { value in
+                    AxisMarks(position: .leading, values: yAxisTicks) { value in
                         AxisGridLine()
                         AxisValueLabel {
                             if let kbps = value.as(Double.self) {
-                                Text(NetworkFormatting.formatCompactSpeed(kbps: kbps))
+                                Text(formatAxisLabel(kbps: kbps))
                                     .font(.caption2.monospacedDigit())
                             }
                         }
                     }
                 }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                        AxisValueLabel(format: .dateTime.hour().minute().second())
-                            .font(.caption2)
-                    }
-                }
-                .frame(height: 200)
+                .chartXAxis(.hidden)
+                .frame(height: 280)
             }
         }
         .padding(.vertical, 6)

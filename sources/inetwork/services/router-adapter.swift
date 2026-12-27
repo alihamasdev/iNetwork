@@ -25,7 +25,8 @@ protocol RouterAdapter: Sendable {
     var host: String { get async }
 
     func configure(host: String, password: String?) async
-    func fetchSnapshot() async throws -> RouterSnapshot
+    func fetchStatus() async throws -> RouterStatusSnapshot
+    func fetchQos() async throws -> RouterQosSnapshot
     func applyDevicePolicy(_ update: DevicePolicyUpdate) async throws
     func fetchWifiSettings() async throws -> WifiSettings
     func updateWifiSettings(_ settings: WifiSettings) async throws

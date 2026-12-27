@@ -9,11 +9,11 @@ struct SettingsView: View {
 
     private let backgroundIntervalOptions: [(title: String, value: Int)] = [
         ("30 seconds", 30),
-        ("1 minute", 60),
-        ("2 minutes", 120),
-        ("3 minutes", 180),
-        ("4 minutes", 240),
-        ("5 minutes", 300)
+        ("60 seconds", 60),
+        ("90 seconds", 90),
+        ("120 seconds", 120),
+        ("150 seconds", 150),
+        ("180 seconds", 180)
     ]
 
     private let liveIntervalOptions: [(title: String, value: Double)] = [
@@ -72,13 +72,13 @@ struct SettingsView: View {
                 CardDivider()
 
                 CardRow {
-                    SettingsRow("Background Check", detail: "How often iNetwork checks for new devices in the background.") {
+                    SettingsRow("Live Refresh Interval", detail: "How often speeds and devices update while iNetwork is open.") {
                         DropSelect(
-                            "Background Check",
-                            options: backgroundIntervalOptions,
+                            "Live Refresh Interval",
+                            options: liveIntervalOptions,
                             selection: Binding(
-                                get: { store.backgroundPollingInterval },
-                                set: { store.backgroundPollingInterval = $0 }
+                                get: { store.pollingInterval },
+                                set: { store.pollingInterval = $0 }
                             )
                         )
                     }
@@ -87,13 +87,13 @@ struct SettingsView: View {
                 CardDivider()
 
                 CardRow {
-                    SettingsRow("Live Refresh", detail: "How often speeds and devices update while iNetwork is active.") {
+                    SettingsRow("Background Check Interval", detail: "How often iNetwork checks for new devices in the background.") {
                         DropSelect(
-                            "Live Refresh",
-                            options: liveIntervalOptions,
+                            "Background Check Interval",
+                            options: backgroundIntervalOptions,
                             selection: Binding(
-                                get: { store.pollingInterval },
-                                set: { store.pollingInterval = $0 }
+                                get: { store.backgroundPollingInterval },
+                                set: { store.backgroundPollingInterval = $0 }
                             )
                         )
                     }

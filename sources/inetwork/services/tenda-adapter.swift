@@ -23,22 +23,44 @@ actor TendaRouterAdapter: RouterAdapter {
         self.password = password
     }
 
-    func fetchSnapshot() async throws -> RouterSnapshot {
-        async let statusData = performGET(
+    func fetchStatus() async throws -> RouterStatusSnapshot {
+        let rawStatus = try await performGET(
             path: "/goform/getStatus",
-            modules: "internetStatus,deviceStatistics,systemInfo,wanAdvCfg"
+            modules: "internetStatus,deviceStatistics"
         )
-        async let qosData = performGET(
-            path: "/goform/getQos",
-            modules: "localhost,onlineList,blackList"
-        )
-
-        let (rawStatus, rawQos) = try await (statusData, qosData)
 
         let decoder = JSONDecoder()
         guard let statusPayload = try? decoder.decode(TendaStatusResponse.self, from: rawStatus) else {
             throw RouterError.invalidResponse(endpoint: "getStatus")
         }
+
+        let stats = statusPayload.deviceStastics
+        let wanStatus = statusPayload.internetStatus?.wanConnectStatus ?? ""
+        let hasInternet = wanStatus.count >= 3
+            && wanStatus[wanStatus.index(wanStatus.startIndex, offsetBy: 2)] == "1"
+
+        let overview = RouterOverview(
+            onlineCount: Int(stats?.statusOnlineNumber ?? "") ?? 0,
+            blockedCount: Int(stats?.statusBlackNum ?? "") ?? 0,
+            totalDownloadKBps: Double(stats?.statusDownSpeed ?? "0") ?? 0,
+            totalUploadKBps: Double(stats?.statusUpSpeed ?? "0") ?? 0,
+            isConnected: true,
+            hasInternet: hasInternet
+        )
+
+        return RouterStatusSnapshot(
+            overview: overview,
+            fetchedAt: .now
+        )
+    }
+
+    func fetchQos() async throws -> RouterQosSnapshot {
+        let rawQos = try await performGET(
+            path: "/goform/getQos",
+            modules: "localhost,onlineList,blackList"
+        )
+
+        let decoder = JSONDecoder()
         guard let qosPayload = try? decoder.decode(TendaQosResponse.self, from: rawQos) else {
             throw RouterError.invalidResponse(endpoint: "getQos")
         }
@@ -85,30 +107,7 @@ actor TendaRouterAdapter: RouterAdapter {
             )
         }
 
-        let stats = statusPayload.deviceStastics
-        let sys = statusPayload.systemInfo
-
-        let overview = RouterOverview(
-            routerName: stats?.routerName ?? "Tenda F3",
-            firmwareVersion: sys?.softVersion ?? "—",
-            wanType: (sys?.wanType ?? "—").uppercased(),
-            wanIP: sys?.statusWanIP ?? "—",
-            wanGateway: sys?.statusWanGaterway ?? "—",
-            wanMask: sys?.statusWanMask ?? "—",
-            wanDNS1: sys?.statusWanDns1 ?? "—",
-            wanDNS2: sys?.statusWanDns2 ?? "—",
-            wanMAC: sys?.statusWanMAC ?? "—",
-            lanIP: sys?.lanIP ?? host,
-            uptimeSeconds: Int(sys?.wanConnectTime ?? "0") ?? 0,
-            onlineCount: Int(stats?.statusOnlineNumber ?? "") ?? onlineDevices.count,
-            blockedCount: Int(stats?.statusBlackNum ?? "") ?? blockedDevices.count,
-            totalDownloadKBps: Double(stats?.statusDownSpeed ?? "0") ?? 0,
-            totalUploadKBps: Double(stats?.statusUpSpeed ?? "0") ?? 0,
-            isConnected: true
-        )
-
-        return RouterSnapshot(
-            overview: overview,
+        return RouterQosSnapshot(
             onlineDevices: onlineDevices,
             blockedDevices: blockedDevices,
             localhostIP: localhostIP,
@@ -419,8 +418,12 @@ actor TendaRouterAdapter: RouterAdapter {
 // MARK: - Tenda F3 Raw JSON Decodables
 
 private struct TendaStatusResponse: Decodable {
+    let internetStatus: TendaInternetStatus?
     let deviceStastics: TendaDeviceStats?
-    let systemInfo: TendaSystemInfo?
+}
+
+private struct TendaInternetStatus: Decodable {
+    let wanConnectStatus: String?
 }
 
 private struct TendaDeviceStats: Decodable {
@@ -428,20 +431,6 @@ private struct TendaDeviceStats: Decodable {
     let statusBlackNum: String?
     let statusUpSpeed: String?
     let statusDownSpeed: String?
-    let routerName: String?
-}
-
-private struct TendaSystemInfo: Decodable {
-    let wanConnectTime: String?
-    let wanType: String?
-    let statusWanMAC: String?
-    let lanIP: String?
-    let statusWanMask: String?
-    let statusWanIP: String?
-    let statusWanGaterway: String?
-    let statusWanDns1: String?
-    let statusWanDns2: String?
-    let softVersion: String?
 }
 
 private struct TendaQosResponse: Decodable {

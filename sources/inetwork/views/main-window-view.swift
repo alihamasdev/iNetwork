@@ -31,10 +31,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .settings: nil
         }
     }
-
-    var needsLivePolling: Bool {
-        self == .status || self == .devices
-    }
 }
 
 @Observable

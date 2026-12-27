@@ -13,7 +13,7 @@ struct DashboardView: View {
     }
 
     private var internetReachable: Bool {
-        routerReachable && store.overview.wanIP != "—" && !store.overview.wanIP.isEmpty && store.overview.wanIP != "0.0.0.0"
+        routerReachable && store.overview.hasInternet
     }
 
     var body: some View {
@@ -105,28 +105,6 @@ struct DashboardView: View {
                     SpeedChartView(points: store.liveSpeedHistory)
                 }
             }
-
-            GroupedCard {
-                infoRow("Connection Type", store.overview.wanType)
-                CardDivider()
-                infoRow("Connection Duration", NetworkFormatting.formatUptime(seconds: store.overview.uptimeSeconds))
-                CardDivider()
-                infoRow("WAN IP", store.overview.wanIP)
-                CardDivider()
-                infoRow("LAN IP", store.overview.lanIP)
-                CardDivider()
-                infoRow("Default Gateway", store.overview.wanGateway)
-                CardDivider()
-                infoRow("Subnet Mask", store.overview.wanMask)
-                CardDivider()
-                infoRow("Primary DNS", store.overview.wanDNS1)
-                CardDivider()
-                infoRow("Secondary DNS", store.overview.wanDNS2)
-                CardDivider()
-                infoRow("WAN MAC Address", store.overview.wanMAC)
-                CardDivider()
-                infoRow("Firmware Version", store.overview.firmwareVersion)
-            }
         }
     }
 
@@ -184,17 +162,6 @@ struct DashboardView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private func infoRow(_ label: String, _ value: String) -> some View {
-        CardRow {
-            SettingsRow(label) {
-                Text(value)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-        }
     }
 
     private func errorRow(_ message: String) -> some View {
