@@ -6,13 +6,12 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case status = "Status"
     case devices = "Devices"
     case wireless = "Wireless"
-    case administration = "Administration"
     case settings = "Settings"
 
     var id: String { rawValue }
 
     static var primaryRoutes: [SidebarDestination] {
-        [.status, .devices, .wireless, .administration]
+        [.status, .devices, .wireless]
     }
 
     var symbolName: String {
@@ -20,7 +19,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .status: "network"
         case .devices: "laptopcomputer.and.iphone"
         case .wireless: "wifi"
-        case .administration: "wrench.and.screwdriver"
         case .settings: "gearshape"
         }
     }
@@ -30,7 +28,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .status: .green
         case .devices: .blue
         case .wireless: .orange
-        case .administration: .gray
         case .settings: nil
         }
     }
@@ -205,8 +202,6 @@ struct MainDetailView: View {
                 )
             case .wireless:
                 WifiSettingsView()
-            case .administration:
-                AdministrationView()
             case .settings:
                 SettingsView()
             }

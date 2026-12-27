@@ -52,6 +52,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         window.makeKeyAndOrderFront(nil)
     }
 
+    func openSettings() {
+        show()
+        navModel.navigate(to: .settings)
+    }
+
     func applyAppearance(_ appearance: AppAppearance) {
         window?.appearance = appearance.nsAppearance
         NSApp.appearance = appearance.nsAppearance

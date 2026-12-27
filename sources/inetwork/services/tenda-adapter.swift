@@ -259,6 +259,17 @@ actor TendaRouterAdapter: RouterAdapter {
         )
     }
 
+    func fetchHasLoginPassword() async throws -> Bool {
+        let data = try await performGET(
+            path: "/goform/getSysTools",
+            modules: "loginAuth"
+        )
+        guard let payload = try? JSONDecoder().decode(TendaLoginAuthResponse.self, from: data) else {
+            return false
+        }
+        return (payload.loginAuth?.hasLoginPwd ?? "false").lowercased() == "true"
+    }
+
     func rebootRouter() async throws {
         _ = try await performPOST(
             path: "/goform/sysReboot",
@@ -515,4 +526,12 @@ private struct TendaWanBasicCfg: Decodable {
 private struct TendaWanAdvCfg: Decodable {
     let wanMTU: String?
     let wanMTUCurrent: String?
+}
+
+private struct TendaLoginAuthResponse: Decodable {
+    let loginAuth: TendaLoginAuth?
+}
+
+private struct TendaLoginAuth: Decodable {
+    let hasLoginPwd: String?
 }

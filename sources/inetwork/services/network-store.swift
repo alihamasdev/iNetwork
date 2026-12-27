@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import SwiftData
 
@@ -43,6 +44,7 @@ enum DeviceSortMode: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 final class NetworkStore {
     var routerHost: String
+    private(set) var isUsingCustomHost: Bool
     var pollingInterval: TimeInterval = AppConfig.defaultPollingInterval
     var notifyOnUnknownDevice: Bool = UserDefaults.standard.object(forKey: "notifyOnUnknownDevice") as? Bool ?? true
     var deviceSortMode: DeviceSortMode = {
@@ -87,8 +89,11 @@ final class NetworkStore {
     private var modelContext: ModelContext?
     private var tendaAdapter: TendaRouterAdapter
     private var pollingTask: Task<Void, Never>?
+    private let pathMonitor = NWPathMonitor()
+    private let pathQueue = DispatchQueue(label: "com.inetwork.path-monitor")
     private var previousOnlineMACs: Set<String> = []
     private var hasCompletedInitialPoll = false
+    private var hasVerifiedLoginPasswordState = false
     private var wasDisconnected = false
     private var lastAutoRestoreAttempt: [String: Date] = [:]
 
@@ -97,16 +102,67 @@ final class NetworkStore {
     }
 
     init() {
+        let useCustom = UserDefaults.standard.bool(forKey: "useCustomRouterHost")
         let savedHost = UserDefaults.standard.string(forKey: "routerHost")
         let detectedGateway = GatewayDiscoveryService.detectDefaultGateway()
-        let resolvedHost = (savedHost?.isEmpty == false ? savedHost : nil) ?? detectedGateway ?? AppConfig.defaultRouterHost
+        let resolvedHost: String
+        if useCustom, let savedHost, !savedHost.isEmpty {
+            resolvedHost = savedHost
+            self.isUsingCustomHost = true
+        } else {
+            resolvedHost = detectedGateway ?? AppConfig.defaultRouterHost
+            self.isUsingCustomHost = false
+        }
         self.routerHost = resolvedHost
         let savedPassword = KeychainService.loadPassword(account: resolvedHost)
         self.tendaAdapter = TendaRouterAdapter(host: resolvedHost, password: savedPassword)
+        startNetworkPathMonitor()
+    }
+
+    private func startNetworkPathMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncDetectedGatewayIfAuto()
+            }
+        }
+        pathMonitor.start(queue: pathQueue)
+    }
+
+    func syncDetectedGatewayIfAuto() {
+        guard !isUsingCustomHost else { return }
+        guard let detected = GatewayDiscoveryService.detectDefaultGateway(),
+              !detected.isEmpty,
+              detected != routerHost else { return }
+
+        routerHost = detected
+        hasCompletedInitialPoll = false
+        previousOnlineMACs.removeAll()
+        liveDevicesByMAC.removeAll()
+        liveSpeedHistory.removeAll()
+        overview = .empty
+        connectionError = nil
+
+        let savedPassword = KeychainService.loadPassword(account: detected)
+        Task {
+            await tendaAdapter.configure(host: detected, password: savedPassword)
+            if isWindowActive && activeDestination.needsLivePolling {
+                await refreshNow()
+            }
+        }
+    }
+
+    func clearStaleKeychainPasswordIfRemoved() async {
+        guard KeychainService.loadPassword(account: routerHost) != nil else { return }
+        if let hasPwd = try? await activeAdapter.fetchHasLoginPassword(), !hasPwd {
+            KeychainService.deletePassword(account: routerHost)
+            await tendaAdapter.configure(host: routerHost, password: nil)
+        }
     }
 
     func resetToDetectedGateway() {
         let detected = GatewayDiscoveryService.detectDefaultGateway() ?? AppConfig.defaultRouterHost
+        isUsingCustomHost = false
+        UserDefaults.standard.set(false, forKey: "useCustomRouterHost")
         UserDefaults.standard.removeObject(forKey: "routerHost")
         updateConnectionSettings(host: detected, password: KeychainService.loadPassword(account: detected), persistCustomHost: false)
     }
@@ -119,11 +175,18 @@ final class NetworkStore {
 
     func updateConnectionSettings(host: String, password: String?, persistCustomHost: Bool = true) {
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalHost = trimmedHost.isEmpty ? (GatewayDiscoveryService.detectDefaultGateway() ?? AppConfig.defaultRouterHost) : trimmedHost
+        let detected = GatewayDiscoveryService.detectDefaultGateway()
+        let finalHost = trimmedHost.isEmpty ? (detected ?? AppConfig.defaultRouterHost) : trimmedHost
+
+        let isCustomOverride = persistCustomHost && !trimmedHost.isEmpty && trimmedHost != detected
+        self.isUsingCustomHost = isCustomOverride
+        UserDefaults.standard.set(isCustomOverride, forKey: "useCustomRouterHost")
 
         self.routerHost = finalHost
-        if persistCustomHost {
+        if isCustomOverride {
             UserDefaults.standard.set(finalHost, forKey: "routerHost")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "routerHost")
         }
 
         if let password {
@@ -171,6 +234,7 @@ final class NetworkStore {
     }
 
     func refreshNow() async {
+        syncDetectedGatewayIfAuto()
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -183,6 +247,10 @@ final class NetworkStore {
             }
             connectionError = nil
             processSnapshot(snapshot)
+            if !hasVerifiedLoginPasswordState {
+                hasVerifiedLoginPasswordState = true
+                Task { await clearStaleKeychainPasswordIfRemoved() }
+            }
         } catch let routerError as RouterError {
             if case .authenticationRequired = routerError {
                 requiresAdminPasswordPrompt = true

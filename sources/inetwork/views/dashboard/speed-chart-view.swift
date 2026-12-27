@@ -36,11 +36,27 @@ struct SpeedChartView: View {
                         AreaMark(
                             x: .value("Time", point.timestamp),
                             y: .value("KB/s", point.downloadKBps),
-                            series: .value("Direction", "Download")
+                            series: .value("Direction", "Download"),
+                            stacking: .unstacked
                         )
                         .foregroundStyle(
                             LinearGradient(
                                 colors: [Color.green.opacity(0.28), Color.green.opacity(0.01)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .interpolationMethod(.catmullRom)
+
+                        AreaMark(
+                            x: .value("Time", point.timestamp),
+                            y: .value("KB/s", point.uploadKBps),
+                            series: .value("Direction", "Upload"),
+                            stacking: .unstacked
+                        )
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Color.orange.opacity(0.28), Color.orange.opacity(0.01)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
