@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="darkWifiGrad" x1="12" y1="4.5" x2="12" y2="20.7" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5AC8FA" />
+      <stop offset="100%" stop-color="#0A84FF" />
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#darkWifiGrad)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1">
+    <path d="M2 8.32a15 15 0 0 1 20 0" />
+    <path d="M5 12.359a10 10 0 0 1 14 0" />
+    <path d="M8.5 15.929a5 5 0 0 1 7 0" />
+  </g>
+  <circle cx="12" cy="19.25" r="1.45" fill="url(#darkWifiGrad)" />
+</svg>

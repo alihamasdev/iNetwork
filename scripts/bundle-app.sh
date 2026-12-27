@@ -24,6 +24,24 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 cp "${ROOT_DIR}/resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 
+if [ -d "${ROOT_DIR}/resources/AppIcon.icon" ]; then
+  echo "Compiling Liquid Glass app icon..."
+  ICON_PLIST_TMP="$(mktemp)"
+  xcrun actool "${ROOT_DIR}/resources/AppIcon.icon" \
+    --compile "${RESOURCES_DIR}" \
+    --output-format human-readable-text \
+    --notices --warnings --errors \
+    --app-icon AppIcon \
+    --include-all-app-icons \
+    --enable-on-demand-resources NO \
+    --development-region en \
+    --target-device mac \
+    --minimum-deployment-target 15.0 \
+    --platform macosx \
+    --output-partial-info-plist "${ICON_PLIST_TMP}"
+  rm -f "${ICON_PLIST_TMP}"
+fi
+
 if [ -d "${BUNDLE_RES_PATH}" ]; then
   cp -R "${BUNDLE_RES_PATH}" "${RESOURCES_DIR}/"
 fi
