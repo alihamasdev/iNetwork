@@ -24,6 +24,9 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 cp "${ROOT_DIR}/resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 
+mkdir -p "${CONTENTS_DIR}/Library/LaunchAgents"
+cp "${ROOT_DIR}/resources/com.inetwork.macos.monitor.plist" "${CONTENTS_DIR}/Library/LaunchAgents/com.inetwork.macos.monitor.plist"
+
 if [ -d "${ROOT_DIR}/resources/AppIcon.icon" ]; then
   echo "Compiling Liquid Glass app icon..."
   ICON_PLIST_TMP="$(mktemp)"

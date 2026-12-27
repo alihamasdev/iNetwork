@@ -7,6 +7,23 @@ struct SettingsView: View {
     @State private var feedbackMessage: String?
     @State private var errorMessage: String?
 
+    private let backgroundIntervalOptions: [(title: String, value: Int)] = [
+        ("30 seconds", 30),
+        ("1 minute", 60),
+        ("2 minutes", 120),
+        ("3 minutes", 180),
+        ("4 minutes", 240),
+        ("5 minutes", 300)
+    ]
+
+    private let liveIntervalOptions: [(title: String, value: Double)] = [
+        ("1 second", 1.0),
+        ("2 seconds", 2.0),
+        ("3 seconds", 3.0),
+        ("4 seconds", 4.0),
+        ("5 seconds", 5.0)
+    ]
+
     var body: some View {
         Form {
             Section {
@@ -25,24 +42,45 @@ struct SettingsView: View {
                     .frame(width: 220)
                 }
 
-                SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins while iNetwork is open.") {
+                SettingsRow("Reboot Router") {
+                    Button("Reboot Router") {
+                        showRebootConfirm = true
+                    }
+                    .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
+                }
+            }
+
+            Section("Monitoring") {
+                SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
                     Toggle("New Device Alerts", isOn: Binding(
                         get: { store.notifyOnUnknownDevice },
-                        set: {
-                            store.notifyOnUnknownDevice = $0
-                            UserDefaults.standard.set($0, forKey: "notifyOnUnknownDevice")
-                        }
+                        set: { store.notifyOnUnknownDevice = $0 }
                     ))
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.small)
                 }
 
-                SettingsRow("Reboot Router") {
-                    Button("Reboot Router") {
-                        showRebootConfirm = true
-                    }
-                    .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
+                SettingsRow("Background Check", detail: "How often iNetwork checks for new devices in the background.") {
+                    DropSelect(
+                        "Background Check",
+                        options: backgroundIntervalOptions,
+                        selection: Binding(
+                            get: { store.backgroundPollingInterval },
+                            set: { store.backgroundPollingInterval = $0 }
+                        )
+                    )
+                }
+
+                SettingsRow("Live Refresh", detail: "How often speeds and devices update while iNetwork is active.") {
+                    DropSelect(
+                        "Live Refresh",
+                        options: liveIntervalOptions,
+                        selection: Binding(
+                            get: { store.pollingInterval },
+                            set: { store.pollingInterval = $0 }
+                        )
+                    )
                 }
             }
 

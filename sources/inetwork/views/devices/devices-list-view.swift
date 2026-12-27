@@ -100,12 +100,12 @@ struct DevicesListView: View {
                 sectionHeader(title: "Blocked", count: "\(blockedDevices.count) / 10")
             }
 
-            // Offline
+            // Saved
             Section {
                 if offlineDevices.isEmpty {
                     emptyRow(
-                        symbol: "moon.zzz",
-                        text: "No offline devices"
+                        symbol: "bookmark.slash",
+                        text: "No saved devices"
                     )
                 } else {
                     ForEach(offlineDevices) { device in
@@ -126,7 +126,7 @@ struct DevicesListView: View {
                     }
                 }
             } header: {
-                sectionHeader(title: "Offline", count: "\(offlineDevices.count)")
+                sectionHeader(title: "Saved", count: "\(offlineDevices.count)")
             }
         }
         .formStyle(.grouped)
@@ -337,7 +337,6 @@ private struct DeviceRowView: View {
             }
         }
         .padding(.vertical, 2)
-        .opacity(sectionKind == .offline ? 0.50 : 1.0)
     }
 
     private var iconColor: Color {

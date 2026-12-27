@@ -33,4 +33,22 @@ final class NotificationService {
         )
         UNUserNotificationCenter.current().add(request)
     }
+
+    func deliverImmediateBackgroundAlert(name: String, ip: String, mac: String) async {
+        guard isRunningInAppBundle else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "New Device Joined Your Wi-Fi"
+        content.body = "\(name) connected at \(ip) (\(mac))"
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "inetwork-bg-\(mac)-\(Int(Date.now.timeIntervalSince1970))",
+            content: content,
+            trigger: nil
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
 }

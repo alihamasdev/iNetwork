@@ -189,21 +189,30 @@ struct MainDetailView: View {
 
     var body: some View {
         Group {
-            switch navModel.selection {
-            case .status:
-                DashboardView(
-                    onSelectDevice: { selectedDevice = $0 },
-                    onNavigateToDevices: { navModel.navigate(to: .devices) }
-                )
-            case .devices:
-                DevicesListView(
-                    searchText: $navModel.deviceSearchText,
-                    onSelectDevice: { selectedDevice = $0 }
-                )
-            case .wireless:
-                WifiSettingsView()
-            case .settings:
-                SettingsView()
+            if navModel.selection != .settings && store.compatibility != .supportedTenda {
+                UnsupportedRouterView(
+                    compatibility: store.compatibility,
+                    isChecking: store.isCheckingCompatibility
+                ) {
+                    Task { await store.recheckCompatibility() }
+                }
+            } else {
+                switch navModel.selection {
+                case .status:
+                    DashboardView(
+                        onSelectDevice: { selectedDevice = $0 },
+                        onNavigateToDevices: { navModel.navigate(to: .devices) }
+                    )
+                case .devices:
+                    DevicesListView(
+                        searchText: $navModel.deviceSearchText,
+                        onSelectDevice: { selectedDevice = $0 }
+                    )
+                case .wireless:
+                    WifiSettingsView()
+                case .settings:
+                    SettingsView()
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

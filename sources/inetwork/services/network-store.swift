@@ -45,8 +45,34 @@ enum DeviceSortMode: String, CaseIterable, Identifiable, Sendable {
 final class NetworkStore {
     var routerHost: String
     private(set) var isUsingCustomHost: Bool
-    var pollingInterval: TimeInterval = AppConfig.defaultPollingInterval
-    var notifyOnUnknownDevice: Bool = UserDefaults.standard.object(forKey: "notifyOnUnknownDevice") as? Bool ?? true
+    var pollingInterval: TimeInterval = {
+        let saved = UserDefaults.standard.double(forKey: "livePollingInterval")
+        return saved >= 1.0 && saved <= 5.0 ? saved : 2.0
+    }() {
+        didSet {
+            UserDefaults.standard.set(pollingInterval, forKey: "livePollingInterval")
+            startPolling()
+        }
+    }
+
+    var backgroundPollingInterval: Int = {
+        let saved = UserDefaults.standard.integer(forKey: "backgroundPollingInterval")
+        return saved >= 30 ? saved : 30
+    }() {
+        didSet {
+            UserDefaults.standard.set(backgroundPollingInterval, forKey: "backgroundPollingInterval")
+            syncBackgroundAgent()
+            startPolling()
+        }
+    }
+
+    var notifyOnUnknownDevice: Bool = UserDefaults.standard.object(forKey: "notifyOnUnknownDevice") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(notifyOnUnknownDevice, forKey: "notifyOnUnknownDevice")
+            syncBackgroundAgent()
+            startPolling()
+        }
+    }
     var deviceSortMode: DeviceSortMode = {
         if let raw = UserDefaults.standard.string(forKey: "deviceSortMode"),
            let parsed = DeviceSortMode(rawValue: raw) {
@@ -85,6 +111,8 @@ final class NetworkStore {
     private(set) var isRefreshing: Bool = false
     private(set) var connectionError: String?
     private(set) var statusBanner: String?
+    private(set) var compatibility: RouterCompatibility = .supportedTenda
+    private(set) var isCheckingCompatibility: Bool = false
 
     private var modelContext: ModelContext?
     private var tendaAdapter: TendaRouterAdapter
@@ -130,12 +158,19 @@ final class NetworkStore {
 
     func syncDetectedGatewayIfAuto() {
         guard !isUsingCustomHost else { return }
-        guard let detected = GatewayDiscoveryService.detectDefaultGateway(),
-              !detected.isEmpty,
-              detected != routerHost else { return }
+        let detected = GatewayDiscoveryService.detectDefaultGateway()
+        guard let detected, !detected.isEmpty else {
+            compatibility = .offline
+            overview = .empty
+            liveDevicesByMAC.removeAll()
+            return
+        }
+        guard detected != routerHost || compatibility != .supportedTenda else { return }
 
         routerHost = detected
         hasCompletedInitialPoll = false
+        hasVerifiedLoginPasswordState = false
+        compatibility = .supportedTenda
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
         liveSpeedHistory.removeAll()
@@ -148,6 +183,22 @@ final class NetworkStore {
             if isWindowActive && activeDestination.needsLivePolling {
                 await refreshNow()
             }
+        }
+    }
+
+    func recheckCompatibility() async {
+        isCheckingCompatibility = true
+        defer { isCheckingCompatibility = false }
+        let detected = isUsingCustomHost ? routerHost : GatewayDiscoveryService.detectDefaultGateway()
+        if let detected, !detected.isEmpty {
+            routerHost = detected
+            await tendaAdapter.configure(host: detected, password: KeychainService.loadPassword(account: detected))
+        }
+        let result = await RouterFingerprintService.detect(gatewayIP: detected)
+        compatibility = result
+        if result == .supportedTenda {
+            connectionError = nil
+            await refreshNow()
         }
     }
 
@@ -205,11 +256,19 @@ final class NetworkStore {
         }
     }
 
+    func syncBackgroundAgent() {
+        BackgroundMonitorService.sync(
+            enabled: notifyOnUnknownDevice,
+            intervalSeconds: backgroundPollingInterval
+        )
+    }
+
     func setWindowActive(_ active: Bool) {
         isWindowActive = active
         if active && activeDestination.needsLivePolling {
             Task { await refreshNow() }
         }
+        startPolling()
     }
 
     func setActiveDestination(_ destination: SidebarDestination) {
@@ -217,6 +276,7 @@ final class NetworkStore {
         if isWindowActive && destination.needsLivePolling {
             Task { await refreshNow() }
         }
+        startPolling()
     }
 
     func startPolling() {
@@ -224,11 +284,29 @@ final class NetworkStore {
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { break }
-                if self.isWindowActive && self.activeDestination.needsLivePolling {
+
+                let shouldLivePoll = self.isWindowActive
+                    && self.activeDestination.needsLivePolling
+                    && self.compatibility == .supportedTenda
+
+                let shouldBackgroundPoll = !shouldLivePoll
+                    && self.notifyOnUnknownDevice
+                    && self.compatibility == .supportedTenda
+
+                if shouldLivePoll {
                     await self.refreshNow()
+                    let sleepNs = UInt64(max(1.0, self.pollingInterval) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: sleepNs)
+                } else if shouldBackgroundPoll {
+                    let sleepNs = UInt64(max(30, self.backgroundPollingInterval) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: sleepNs)
+                    if !Task.isCancelled && self.notifyOnUnknownDevice && self.compatibility == .supportedTenda {
+                        await self.refreshNow()
+                    }
+                } else {
+                    // Idle until state changes (setWindowActive / setActiveDestination restarts this task)
+                    return
                 }
-                let sleepNs = UInt64(max(1.5, self.pollingInterval) * 1_000_000_000)
-                try? await Task.sleep(nanoseconds: sleepNs)
             }
         }
     }
@@ -246,6 +324,7 @@ final class NetworkStore {
                 recordEvent(type: .connectionRestored, message: "Reconnected to router at \(routerHost).")
             }
             connectionError = nil
+            compatibility = .supportedTenda
             processSnapshot(snapshot)
             if !hasVerifiedLoginPasswordState {
                 hasVerifiedLoginPasswordState = true
@@ -253,9 +332,16 @@ final class NetworkStore {
             }
         } catch let routerError as RouterError {
             if case .authenticationRequired = routerError {
+                compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true
             } else if case .authenticationFailed = routerError {
+                compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true
+            } else {
+                // Non-auth failure (unreachable or invalid response) -> fingerprint gateway to explain why
+                let detectedIP = isUsingCustomHost ? routerHost : GatewayDiscoveryService.detectDefaultGateway()
+                let fingerprinted = await RouterFingerprintService.detect(gatewayIP: detectedIP)
+                compatibility = fingerprinted
             }
             let message = routerError.errorDescription ?? routerError.localizedDescription
             if !wasDisconnected {
