@@ -78,18 +78,18 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         let splitVC = NSSplitViewController()
         let sideItem = NSSplitViewItem(sidebarWithViewController: sidebarVC)
-        sideItem.minimumThickness = 210
-        sideItem.maximumThickness = 210
+        sideItem.minimumThickness = 224
+        sideItem.maximumThickness = 224
         sideItem.canCollapse = false
         splitVC.addSplitViewItem(sideItem)
 
         let detailItem = NSSplitViewItem(viewController: detailVC)
-        detailItem.minimumThickness = 774
+        detailItem.minimumThickness = 800
         splitVC.addSplitViewItem(detailItem)
         self.split = splitVC
 
-        let fixedWidth: CGFloat = 984
-        let initialSize = NSSize(width: fixedWidth, height: 680)
+        let fixedWidth: CGFloat = 1024
+        let initialSize = NSSize(width: fixedWidth, height: 768)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -113,11 +113,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         win.toolbar = toolbar
 
         // Fixed width (non-resizable horizontally), freely resizable vertically — matching macOS System Settings
-        win.contentMinSize = NSSize(width: fixedWidth, height: 520)
+        win.contentMinSize = NSSize(width: fixedWidth, height: 768)
         win.contentMaxSize = NSSize(width: fixedWidth, height: .greatestFiniteMagnitude)
         win.setContentSize(initialSize)
         win.center()
-        splitVC.splitView.setPosition(210, ofDividerAt: 0)
+        splitVC.splitView.setPosition(224, ofDividerAt: 0)
 
         self.window = win
     }

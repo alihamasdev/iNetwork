@@ -76,12 +76,11 @@ struct DeviceDetailSheet: View {
             Form {
                 Section("Identity") {
                     SettingsRow("Name") {
-                        TextField("", text: $name, prompt: Text("e.g., Hamza's Phone"))
-                            .labelsHidden()
-                            .textFieldStyle(.plain)
-                            .multilineTextAlignment(.trailing)
-                            .font(.system(size: 13))
-                            .padding(.trailing, 4)
+                        AppTextField("e.g., Hamza's Phone", text: $name)
+                            .frame(width: 220)
+                    }
+                    SettingsRow("Model") {
+                        AppTextField("e.g., iPhone 15 Pro, Galaxy S23", text: $deviceModel)
                             .frame(width: 220)
                     }
                     SettingsRow("Device") {
@@ -90,15 +89,6 @@ struct DeviceDetailSheet: View {
                             options: DeviceCategory.allCases.map { SelectOption($0.displayName, value: $0, symbol: $0.symbolName) },
                             selection: $category
                         )
-                    }
-                    SettingsRow("Model") {
-                        TextField("", text: $deviceModel, prompt: Text("e.g., iPhone 15 Pro, Galaxy S23"))
-                            .labelsHidden()
-                            .textFieldStyle(.plain)
-                            .multilineTextAlignment(.trailing)
-                            .font(.system(size: 13))
-                            .padding(.trailing, 4)
-                            .frame(width: 220)
                     }
                     SettingsRow("Trusted Device") {
                         Toggle("Trusted Device", isOn: $isTrusted)
@@ -119,24 +109,24 @@ struct DeviceDetailSheet: View {
 
                 Section("Hardware Info") {
                     SettingsRow("IP Address") {
-                        Text(displayIPAddress)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                        CopyableField(
+                            text: displayIPAddress,
+                            isCopyable: displayIPAddress != "Offline" && displayIPAddress != "—",
+                            font: .system(size: 13).monospacedDigit(),
+                            alignment: .trailing
+                        )
                     }
                     SettingsRow("MAC Address") {
-                        Text(device.macAddress)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                        CopyableField(
+                            text: device.macAddress,
+                            isCopyable: !device.macAddress.isEmpty,
+                            font: .system(size: 13).monospacedDigit(),
+                            alignment: .trailing
+                        )
                     }
                     SettingsRow("MAC Type") {
                         Text(device.isRandomizedMAC ? "Random MAC Address" : "Device MAC Address")
                             .foregroundStyle(.secondary)
-                    }
-                    if let vendor = device.vendorName {
-                        SettingsRow("Manufacturer") {
-                            Text(vendor)
-                                .foregroundStyle(.secondary)
-                        }
                     }
                 }
 

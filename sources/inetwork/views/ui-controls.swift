@@ -128,6 +128,115 @@ extension ButtonStyle where Self == AppButtonStyle {
     }
 }
 
+// MARK: - Full-Width Page Layout & Grouped Card Primitives
+
+struct PageScrollContainer<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.top, 20)
+            .padding(.bottom, 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .font(.system(size: 13))
+    }
+}
+
+struct GroupedCard<Header: View, Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    private let hasHeader: Bool
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let content: () -> Content
+
+    init(@ViewBuilder header: @escaping () -> Header, @ViewBuilder content: @escaping () -> Content) {
+        self.hasHeader = true
+        self.header = header
+        self.content = content
+    }
+
+    var body: some View {
+        if hasHeader {
+            VStack(alignment: .leading, spacing: 10) {
+                header()
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 10)
+
+                cardBody
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            cardBody
+        }
+    }
+
+    private var cardBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(cardBorder, lineWidth: 0.75)
+        )
+    }
+
+    private var cardFill: Color {
+        colorScheme == .dark ? Color.white.opacity(0.045) : Color.white.opacity(0.78)
+    }
+
+    private var cardBorder: Color {
+        colorScheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.07)
+    }
+}
+
+extension GroupedCard where Header == EmptyView {
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.hasHeader = false
+        self.header = { EmptyView() }
+        self.content = content
+    }
+}
+
+extension GroupedCard where Header == Text {
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.hasHeader = true
+        self.header = { Text(title) }
+        self.content = content
+    }
+}
+
+struct CardRow<Content: View>: View {
+    var verticalPadding: CGFloat = 10
+    @ViewBuilder let content: () -> Content
+
+    init(verticalPadding: CGFloat = 10, @ViewBuilder content: @escaping () -> Content) {
+        self.verticalPadding = verticalPadding
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, verticalPadding)
+    }
+}
+
+struct CardDivider: View {
+    var body: some View {
+        Divider()
+            .padding(.horizontal, 14)
+    }
+}
+
 // MARK: - Settings Row
 
 struct SettingsRow<Trailing: View>: View {
@@ -289,6 +398,296 @@ private struct AnchorCaptureView: NSViewRepresentable {
         if view !== nsView {
             DispatchQueue.main.async { self.view = nsView }
         }
+    }
+}
+
+// MARK: - SpeedLimitSelect (Inline Live Speed + Speed Limit Picker)
+
+struct SpeedLimitSelect: View {
+    let symbolName: String
+    let speedText: String
+    let tint: Color
+    let activeLimitKBps: Int
+    let onSelectLimit: (Int) -> Void
+
+    @State private var hovering = false
+    @State private var isOpen = false
+    @State private var anchorView: NSView?
+
+    private static let presets: [SelectOption<Int>] = [
+        SelectOption("Unlimited", value: 0),
+        SelectOption("128 KB/s", value: 128),
+        SelectOption("256 KB/s", value: 256),
+        SelectOption("512 KB/s", value: 512),
+        SelectOption("1 MB/s", value: 1024),
+        SelectOption("2 MB/s", value: 2048)
+    ]
+
+    private var isLimited: Bool { activeLimitKBps > 0 }
+
+    private var selectedPresetValue: Int {
+        if activeLimitKBps <= 0 { return 0 }
+        let values = [128, 256, 512, 1024, 2048]
+        return values.min(by: { abs($0 - activeLimitKBps) < abs($1 - activeLimitKBps) }) ?? 0
+    }
+
+    var body: some View {
+        Button {
+            openMenu()
+        } label: {
+            HStack(spacing: 4) {
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(spacing: 3) {
+                        Image(systemName: symbolName)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(speedText)
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(tint)
+
+                    if isLimited {
+                        Text("Max \(NetworkFormatting.formatLimit(kbps: activeLimitKBps))")
+                            .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(tint.opacity(0.85))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7.5, weight: .semibold))
+                    .foregroundStyle(isLimited ? tint.opacity(0.8) : .secondary)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, isLimited ? 3 : 0)
+            .frame(minHeight: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(pillFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(isLimited ? tint.opacity(hovering || isOpen ? 0.5 : 0.32) : .clear, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .background(AnchorCaptureView(view: $anchorView))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help(isLimited ? "Limited to \(NetworkFormatting.formatLimit(kbps: activeLimitKBps)) — click to change" : "Unlimited — click to set speed limit")
+    }
+
+    private var pillFill: Color {
+        if isLimited {
+            return tint.opacity(isOpen ? 0.22 : hovering ? 0.18 : 0.12)
+        }
+        return Color.primary.opacity(isOpen ? 0.11 : hovering ? 0.07 : 0)
+    }
+
+    @MainActor
+    private func openMenu() {
+        guard let anchor = anchorView else { return }
+        let menu = NSMenu()
+        let options = Self.presets
+        let current = selectedPresetValue
+        let coordinator = MenuActionCoordinator<Int>(options: options) { picked in
+            onSelectLimit(picked)
+        }
+        objc_setAssociatedObject(menu, "coordinator", coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+
+        for (index, option) in options.enumerated() {
+            let item = NSMenuItem(title: option.title, action: #selector(MenuActionCoordinator<Int>.picked(_:)), keyEquivalent: "")
+            item.target = coordinator
+            item.tag = index
+            item.state = (option.value == current) ? .on : .off
+            menu.addItem(item)
+        }
+
+        isOpen = true
+        let origin = NSPoint(x: 0, y: anchor.bounds.height + 4)
+        menu.popUp(positioning: nil, at: origin, in: anchor)
+        isOpen = false
+    }
+}
+
+// MARK: - CopyableField (Hover Pill + Copy Icon)
+
+struct CopyableField: View {
+    let text: String
+    var isCopyable: Bool = true
+    var font: Font = .system(size: 12).monospacedDigit()
+    var alignment: Alignment = .leading
+
+    @State private var hovering = false
+    @State private var copied = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        if isCopyable {
+            Button {
+                copyToPasteboard()
+            } label: {
+                HStack(spacing: 5) {
+                    Text(text)
+                        .font(font)
+                        .foregroundStyle(hovering || copied ? .primary : .secondary)
+                        .lineLimit(1)
+
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(copied ? Color.green : Color.secondary)
+                        .opacity(hovering || copied ? 1 : 0)
+                        .frame(width: 12)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 24, alignment: alignment)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(hovering ? 0.07 : 0))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .animation(.easeOut(duration: 0.12), value: copied)
+            .help(copied ? "Copied" : "Click to copy")
+            .onDisappear { resetTask?.cancel() }
+        } else {
+            Text(text)
+                .font(font)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .frame(height: 24, alignment: alignment)
+        }
+    }
+
+    private func copyToPasteboard() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+
+        copied = true
+        resetTask?.cancel()
+        resetTask = Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
+    }
+}
+
+// MARK: - AppTextField & AppSecureField (Hover Pill + Active Border)
+
+struct AppTextField: View {
+    let prompt: String
+    @Binding var text: String
+    var alignment: TextAlignment = .trailing
+
+    @FocusState private var isFocused: Bool
+    @State private var hovering = false
+
+    init(_ prompt: String, text: Binding<String>, alignment: TextAlignment = .trailing) {
+        self.prompt = prompt
+        self._text = text
+        self.alignment = alignment
+    }
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(prompt))
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(alignment)
+            .font(.system(size: 13))
+            .focused($isFocused)
+            .focusEffectDisabled()
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(isFocused ? 0.06 : hovering ? 0.07 : 0))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(isFocused ? 0.36 : 0), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .onTapGesture { isFocused = true }
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .animation(.easeOut(duration: 0.12), value: isFocused)
+    }
+}
+
+struct AppSecureField: View {
+    let prompt: String
+    @Binding var text: String
+    var alignment: TextAlignment = .trailing
+    var showRevealToggle: Bool = false
+
+    @FocusState private var isFocused: Bool
+    @State private var hovering = false
+    @State private var isRevealed = false
+
+    init(
+        _ prompt: String,
+        text: Binding<String>,
+        alignment: TextAlignment = .trailing,
+        showRevealToggle: Bool = false
+    ) {
+        self.prompt = prompt
+        self._text = text
+        self.alignment = alignment
+        self.showRevealToggle = showRevealToggle
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Group {
+                if isRevealed {
+                    TextField("", text: $text, prompt: Text(prompt))
+                        .labelsHidden()
+                } else {
+                    SecureField("", text: $text, prompt: Text(prompt))
+                        .labelsHidden()
+                }
+            }
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(alignment)
+            .font(.system(size: 13))
+            .focused($isFocused)
+            .focusEffectDisabled()
+
+            if showRevealToggle {
+                Button {
+                    isRevealed.toggle()
+                } label: {
+                    Image(systemName: isRevealed ? "eye.slash" : "eye")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(isFocused ? 0.06 : hovering ? 0.07 : 0))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.primary.opacity(isFocused ? 0.36 : 0), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .onTapGesture { isFocused = true }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.12), value: isFocused)
     }
 }
 

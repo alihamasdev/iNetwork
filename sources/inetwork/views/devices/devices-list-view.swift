@@ -41,96 +41,109 @@ struct DevicesListView: View {
     }
 
     var body: some View {
-        Form {
+        PageScrollContainer {
             // Connected
-            Section {
+            GroupedCard {
+                sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
+            } content: {
                 if connectedDevices.isEmpty {
                     emptyRow(
                         symbol: "wifi.slash",
                         text: searchText.isEmpty ? "No connected devices" : "No connected devices match “\(searchText)”"
                     )
                 } else {
-                    ForEach(connectedDevices) { device in
-                        DeviceRowView(
-                            device: device,
-                            sectionKind: .connected,
-                            onEdit: { onSelectDevice(device.known) },
-                            onSetLimit: { down, up in
-                                Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                            },
-                            onToggleBlock: {
-                                Task { await store.quickToggleBlock(device: device.known) }
-                            },
-                            onForget: {
-                                devicePendingDelete = device.known
-                            }
-                        )
+                    ForEach(Array(connectedDevices.enumerated()), id: \.element.id) { index, device in
+                        if index > 0 {
+                            CardDivider()
+                        }
+                        CardRow(verticalPadding: 8) {
+                            DeviceRowView(
+                                device: device,
+                                sectionKind: .connected,
+                                onEdit: { onSelectDevice(device.known) },
+                                onSetLimit: { down, up in
+                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
+                                },
+                                onToggleBlock: {
+                                    Task { await store.quickToggleBlock(device: device.known) }
+                                },
+                                onForget: {
+                                    devicePendingDelete = device.known
+                                }
+                            )
+                        }
                     }
                 }
-            } header: {
-                sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
             }
 
             // Blocked
-            Section {
+            GroupedCard {
+                sectionHeader(title: "Blocked", count: "\(blockedDevices.count) / 10")
+            } content: {
                 if blockedDevices.isEmpty {
                     emptyRow(
                         symbol: "hand.raised.slash",
                         text: "No blocked devices"
                     )
                 } else {
-                    ForEach(blockedDevices) { device in
-                        DeviceRowView(
-                            device: device,
-                            sectionKind: .blocked,
-                            onEdit: { onSelectDevice(device.known) },
-                            onSetLimit: { down, up in
-                                Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                            },
-                            onToggleBlock: {
-                                Task { await store.quickToggleBlock(device: device.known) }
-                            },
-                            onForget: {
-                                devicePendingDelete = device.known
-                            }
-                        )
+                    ForEach(Array(blockedDevices.enumerated()), id: \.element.id) { index, device in
+                        if index > 0 {
+                            CardDivider()
+                        }
+                        CardRow(verticalPadding: 8) {
+                            DeviceRowView(
+                                device: device,
+                                sectionKind: .blocked,
+                                onEdit: { onSelectDevice(device.known) },
+                                onSetLimit: { down, up in
+                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
+                                },
+                                onToggleBlock: {
+                                    Task { await store.quickToggleBlock(device: device.known) }
+                                },
+                                onForget: {
+                                    devicePendingDelete = device.known
+                                }
+                            )
+                        }
                     }
                 }
-            } header: {
-                sectionHeader(title: "Blocked", count: "\(blockedDevices.count) / 10")
             }
 
             // Saved
-            Section {
+            GroupedCard {
+                sectionHeader(title: "Saved", count: "\(offlineDevices.count)")
+            } content: {
                 if offlineDevices.isEmpty {
                     emptyRow(
                         symbol: "bookmark.slash",
                         text: "No saved devices"
                     )
                 } else {
-                    ForEach(offlineDevices) { device in
-                        DeviceRowView(
-                            device: device,
-                            sectionKind: .offline,
-                            onEdit: { onSelectDevice(device.known) },
-                            onSetLimit: { down, up in
-                                Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                            },
-                            onToggleBlock: {
-                                Task { await store.quickToggleBlock(device: device.known) }
-                            },
-                            onForget: {
-                                devicePendingDelete = device.known
-                            }
-                        )
+                    ForEach(Array(offlineDevices.enumerated()), id: \.element.id) { index, device in
+                        if index > 0 {
+                            CardDivider()
+                        }
+                        CardRow(verticalPadding: 8) {
+                            DeviceRowView(
+                                device: device,
+                                sectionKind: .offline,
+                                onEdit: { onSelectDevice(device.known) },
+                                onSetLimit: { down, up in
+                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
+                                },
+                                onToggleBlock: {
+                                    Task { await store.quickToggleBlock(device: device.known) }
+                                },
+                                onForget: {
+                                    devicePendingDelete = device.known
+                                }
+                            )
+                        }
                     }
                 }
-            } header: {
-                sectionHeader(title: "Saved", count: "\(offlineDevices.count)")
             }
         }
-        .formStyle(.grouped)
-        .font(.system(size: 13))
         .alert(
             "Forget “\(devicePendingDelete?.displayName ?? "Device")”?",
             isPresented: Binding(
@@ -219,95 +232,105 @@ private struct DeviceRowView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ZStack(alignment: .bottomTrailing) {
-                Image(systemName: device.known.category.symbolName)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(iconColor)
-                    .frame(width: 34, height: 34)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            // Clickable Icon + Name + Model opens Edit Device sheet
+            Button(action: onEdit) {
+                HStack(spacing: 10) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: device.known.category.symbolName)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(iconColor)
+                            .frame(width: 34, height: 34)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                    .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
-            }
-
-            // Column 1: Name + Trusted Badge + Model underneath
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(device.displayName)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-
-                    if device.known.isTrusted {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.green)
-                            .help("Trusted Device")
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
                     }
 
-                    if device.isThisMac {
-                        badge("This Mac", color: .blue)
-                    }
+                    // Column 1: Name + Trusted Badge + Model underneath
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(device.displayName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
 
-                    if sectionKind == .connected && (device.activeDownloadLimitKBps > 0 || device.activeUploadLimitKBps > 0) {
-                        badge("↓ \(NetworkFormatting.formatLimit(kbps: device.activeDownloadLimitKBps))", color: .orange)
+                            if device.known.isTrusted {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.green)
+                                    .help("Trusted Device")
+                            }
+
+                            if device.isThisMac {
+                                badge("This Mac", color: .blue)
+                            }
+                        }
+
+                        if !device.known.deviceModel.isEmpty {
+                            Text(device.known.deviceModel)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
                 }
-
-                if !device.known.deviceModel.isEmpty {
-                    Text(device.known.deviceModel)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                .contentShape(Rectangle())
             }
-            .frame(minWidth: 145, maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
 
             // Column 2: IP Address
-            Text(sectionKind == .connected && !device.ipAddress.isEmpty ? device.ipAddress : "—")
-                .font(.system(size: 12).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 100, alignment: .leading)
+            let displayIP = sectionKind == .connected && !device.ipAddress.isEmpty ? device.ipAddress : "—"
+            CopyableField(
+                text: displayIP,
+                isCopyable: displayIP != "—",
+                font: .system(size: 12).monospacedDigit(),
+                alignment: .leading
+            )
+            .frame(width: 118, alignment: .leading)
 
             // Column 3: MAC Address
-            Text(device.macAddress)
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 126, alignment: .leading)
+            CopyableField(
+                text: device.macAddress,
+                isCopyable: !device.macAddress.isEmpty,
+                font: .system(size: 11.5).monospacedDigit(),
+                alignment: .leading
+            )
+            .frame(width: 146, alignment: .leading)
 
-            // Column 4 & 5: Tenda-colored Speeds / Unblock-only / Offline Menu
+            // Column 4 & 5: Speed Limit Selects / Unblock-only / Offline Menu
             switch sectionKind {
             case .connected:
-                HStack(spacing: 10) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(NetworkFormatting.formatSpeed(kbps: device.downloadSpeedKBps))
-                            .font(.system(size: 11.5).monospacedDigit())
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(.green)
-                    .frame(width: 88, alignment: .trailing)
+                HStack(spacing: 6) {
+                    SpeedLimitSelect(
+                        symbolName: "arrow.down",
+                        speedText: NetworkFormatting.formatSpeed(kbps: device.downloadSpeedKBps),
+                        tint: .green,
+                        activeLimitKBps: device.activeDownloadLimitKBps,
+                        onSelectLimit: { newDown in
+                            onSetLimit(newDown, device.activeUploadLimitKBps)
+                        }
+                    )
+                    .frame(width: 102, alignment: .trailing)
 
-                    HStack(spacing: 3) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(NetworkFormatting.formatSpeed(kbps: device.uploadSpeedKBps))
-                            .font(.system(size: 11.5).monospacedDigit())
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(.orange)
-                    .frame(width: 88, alignment: .trailing)
+                    SpeedLimitSelect(
+                        symbolName: "arrow.up",
+                        speedText: NetworkFormatting.formatSpeed(kbps: device.uploadSpeedKBps),
+                        tint: .orange,
+                        activeLimitKBps: device.activeUploadLimitKBps,
+                        onSelectLimit: { newUp in
+                            onSetLimit(device.activeDownloadLimitKBps, newUp)
+                        }
+                    )
+                    .frame(width: 102, alignment: .trailing)
                 }
 
                 DeviceActionsMenu(
                     macAddress: device.macAddress,
                     isBlocked: false,
                     onEdit: onEdit,
-                    onSetLimit: onSetLimit,
                     onToggleBlock: onToggleBlock,
                     onForget: onForget
                 )
@@ -316,20 +339,19 @@ private struct DeviceRowView: View {
             case .blocked:
                 // Blocked devices show ONLY the Unblock button (no ⋯ dropdown)
                 Spacer()
-                    .frame(width: 104)
+                    .frame(width: 128)
                 Button("Unblock", action: onToggleBlock)
                     .buttonStyle(.appButton(.secondary, size: .small))
 
             case .offline:
                 // No redundant "Offline" text inside the row
                 Spacer()
-                    .frame(width: 186)
+                    .frame(width: 210)
 
                 DeviceActionsMenu(
                     macAddress: device.macAddress,
                     isBlocked: false,
                     onEdit: onEdit,
-                    onSetLimit: onSetLimit,
                     onToggleBlock: onToggleBlock,
                     onForget: onForget
                 )
@@ -358,6 +380,8 @@ private struct DeviceRowView: View {
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.system(size: 10.5, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 1.5)
             .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -369,7 +393,6 @@ private struct DeviceActionsMenu: View, Equatable {
     let macAddress: String
     let isBlocked: Bool
     let onEdit: () -> Void
-    let onSetLimit: (Int, Int) -> Void
     let onToggleBlock: () -> Void
     let onForget: () -> Void
 
@@ -382,18 +405,6 @@ private struct DeviceActionsMenu: View, Equatable {
     var body: some View {
         Menu {
             Button("Edit Device…", action: onEdit)
-
-            Divider()
-
-            Menu("Speed Limit") {
-                Button("Unlimited") { onSetLimit(0, 0) }
-                Divider()
-                Button("128 KB/s") { onSetLimit(128, 128) }
-                Button("256 KB/s") { onSetLimit(256, 256) }
-                Button("512 KB/s") { onSetLimit(512, 256) }
-                Button("1 MB/s") { onSetLimit(1024, 512) }
-                Button("2 MB/s") { onSetLimit(2048, 1024) }
-            }
 
             Divider()
 

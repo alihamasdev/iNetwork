@@ -7,7 +7,6 @@ struct WifiSettingsView: View {
     @State private var originalSettings: WifiSettings?
     @State private var isLoading = false
     @State private var isSaving = false
-    @State private var showPassword = false
     @State private var errorMessage: String?
     @State private var successMessage: String?
     @State private var showConfirmAlert = false
@@ -59,130 +58,132 @@ struct WifiSettingsView: View {
                 ProgressView("Loading wireless settings…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let current = settings {
-                Form {
-                    Section {
-                        SettingsRow("Wi-Fi Name", detail: "The network name visible to devices.") {
-                            TextField("", text: binding(\.ssid, default: current.ssid), prompt: Text("SSID"))
-                                .labelsHidden()
-                                .textFieldStyle(.plain)
-                                .multilineTextAlignment(.trailing)
-                                .font(.system(size: 13))
-                                .padding(.trailing, 4)
-                                .frame(width: 220)
+                PageScrollContainer {
+                    GroupedCard {
+                        CardRow {
+                            SettingsRow("Wi-Fi Name", detail: "The network name visible to devices.") {
+                                AppTextField("SSID", text: binding(\.ssid, default: current.ssid))
+                                    .frame(width: 220)
+                            }
                         }
 
                         if current.securityMode != "none" {
-                            SettingsRow("Wi-Fi Password", detail: "Required to connect to this Wi-Fi network.") {
-                                HStack(spacing: 6) {
-                                    Group {
-                                        if showPassword {
-                                            TextField("", text: binding(\.password, default: current.password), prompt: Text("Password"))
-                                                .labelsHidden()
-                                        } else {
-                                            SecureField("", text: binding(\.password, default: current.password), prompt: Text("Password"))
-                                                .labelsHidden()
-                                        }
-                                    }
-                                    .textFieldStyle(.plain)
-                                    .multilineTextAlignment(.trailing)
-                                    .font(.system(size: 13))
-
-                                    Button {
-                                        showPassword.toggle()
-                                    } label: {
-                                        Image(systemName: showPassword ? "eye.slash" : "eye")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.trailing, 4)
-                                .frame(width: 220)
-                            }
-                        }
-
-                        SettingsRow("Security Mode", detail: "WPA2-PSK is recommended for modern devices.") {
-                            DropSelect("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
-                        }
-
-                        SettingsRow("Hide Wi-Fi", detail: "Devices must type the network name manually to connect.") {
-                            Toggle("Hide Wi-Fi", isOn: binding(\.hideSSID, default: current.hideSSID))
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                        }
-
-                        HStack(spacing: 8) {
-                            Spacer()
-                            Button("Cancel") {
-                                revertBasicChanges()
-                            }
-                            .buttonStyle(.appButton(.secondary))
-                            .disabled(!hasBasicChanges || isSaving)
-
-                            Button {
-                                showConfirmAlert = true
-                            } label: {
-                                if isSaving {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Save")
+                            CardDivider()
+                            CardRow {
+                                SettingsRow("Wi-Fi Password", detail: "Required to connect to this Wi-Fi network.") {
+                                    AppSecureField(
+                                        "Password",
+                                        text: binding(\.password, default: current.password),
+                                        showRevealToggle: true
+                                    )
+                                    .frame(width: 220)
                                 }
                             }
-                            .buttonStyle(.appButton(.primary))
-                            .disabled(!hasBasicChanges || isSaving)
+                        }
+
+                        CardDivider()
+                        CardRow {
+                            SettingsRow("Security Mode", detail: "WPA2-PSK is recommended for modern devices.") {
+                                DropSelect("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
+                            }
+                        }
+
+                        CardDivider()
+                        CardRow {
+                            SettingsRow("Hide Wi-Fi", detail: "Devices must type the network name manually to connect.") {
+                                Toggle("Hide Wi-Fi", isOn: binding(\.hideSSID, default: current.hideSSID))
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                            }
+                        }
+
+                        CardDivider()
+                        CardRow {
+                            HStack(spacing: 8) {
+                                Spacer()
+                                Button("Cancel") {
+                                    revertBasicChanges()
+                                }
+                                .buttonStyle(.appButton(.secondary))
+                                .disabled(!hasBasicChanges || isSaving)
+
+                                Button {
+                                    showConfirmAlert = true
+                                } label: {
+                                    if isSaving {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Text("Save")
+                                    }
+                                }
+                                .buttonStyle(.appButton(.primary))
+                                .disabled(!hasBasicChanges || isSaving)
+                            }
                         }
                     }
 
-                    Section("Wireless Parameters") {
-                        SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
-                            DropSelect("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
-                        }
-                        SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
-                            DropSelect("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
-                        }
-                        SettingsRow("Transmit Power", detail: "Signal strength broadcast by the router.") {
-                            DropSelect("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
-                        }
-
-                        HStack(spacing: 8) {
-                            Spacer()
-                            Button("Cancel") {
-                                revertParameterChanges()
+                    GroupedCard("Wireless Parameters") {
+                        CardRow {
+                            SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
+                                DropSelect("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
                             }
-                            .buttonStyle(.appButton(.secondary))
-                            .disabled(!hasParameterChanges || isSaving)
-
-                            Button {
-                                showConfirmAlert = true
-                            } label: {
-                                if isSaving {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Save")
+                        }
+                        CardDivider()
+                        CardRow {
+                            SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
+                                DropSelect("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
+                            }
+                        }
+                        CardDivider()
+                        CardRow {
+                            SettingsRow("Transmit Power", detail: "Signal strength broadcast by the router.") {
+                                DropSelect("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
+                            }
+                        }
+                        CardDivider()
+                        CardRow {
+                            HStack(spacing: 8) {
+                                Spacer()
+                                Button("Cancel") {
+                                    revertParameterChanges()
                                 }
+                                .buttonStyle(.appButton(.secondary))
+                                .disabled(!hasParameterChanges || isSaving)
+
+                                Button {
+                                    showConfirmAlert = true
+                                } label: {
+                                    if isSaving {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Text("Save")
+                                    }
+                                }
+                                .buttonStyle(.appButton(.primary))
+                                .disabled(!hasParameterChanges || isSaving)
                             }
-                            .buttonStyle(.appButton(.primary))
-                            .disabled(!hasParameterChanges || isSaving)
                         }
                     }
 
                     if let errorMessage {
-                        Section {
-                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
+                        GroupedCard {
+                            CardRow {
+                                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.red)
+                            }
                         }
                     }
 
                     if let successMessage {
-                        Section {
-                            Label(successMessage, systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                        GroupedCard {
+                            CardRow {
+                                Label(successMessage, systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            }
                         }
                     }
                 }
-                .formStyle(.grouped)
-                .font(.system(size: 13))
             } else {
                 ContentUnavailableView(
                     "Unable to Load Wireless Settings",

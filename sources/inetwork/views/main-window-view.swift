@@ -242,8 +242,7 @@ struct MainDetailView: View {
                 }
             }
 
-            SecureField("Admin Password", text: $adminPasswordDraft)
-                .textFieldStyle(.roundedBorder)
+            AppSecureField("Admin Password", text: $adminPasswordDraft, alignment: .leading, showRevealToggle: true)
 
             HStack {
                 Button("Quit") {

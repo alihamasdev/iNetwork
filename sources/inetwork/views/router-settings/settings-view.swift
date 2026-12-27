@@ -25,81 +25,99 @@ struct SettingsView: View {
     ]
 
     var body: some View {
-        Form {
-            Section {
-                SettingsRow("Theme", detail: "Match your Mac or choose Light or Dark.") {
-                    GlassTrack(
-                        options: [
-                            ("System", AppAppearance.system),
-                            ("Light", AppAppearance.light),
-                            ("Dark", AppAppearance.dark)
-                        ],
-                        selection: Binding(
-                            get: { store.appearance },
-                            set: { store.appearance = $0 }
+        PageScrollContainer {
+            GroupedCard {
+                CardRow {
+                    SettingsRow("Theme", detail: "Match your Mac or choose Light or Dark.") {
+                        GlassTrack(
+                            options: [
+                                ("System", AppAppearance.system),
+                                ("Light", AppAppearance.light),
+                                ("Dark", AppAppearance.dark)
+                            ],
+                            selection: Binding(
+                                get: { store.appearance },
+                                set: { store.appearance = $0 }
+                            )
                         )
-                    )
-                    .frame(width: 220)
+                        .frame(width: 220)
+                    }
                 }
 
-                SettingsRow("Reboot Router") {
-                    Button("Reboot Router") {
-                        showRebootConfirm = true
+                CardDivider()
+
+                CardRow {
+                    SettingsRow("Reboot Router") {
+                        Button("Reboot Router") {
+                            showRebootConfirm = true
+                        }
+                        .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
                     }
-                    .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
                 }
             }
 
-            Section("Monitoring") {
-                SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
-                    Toggle("New Device Alerts", isOn: Binding(
-                        get: { store.notifyOnUnknownDevice },
-                        set: { store.notifyOnUnknownDevice = $0 }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+            GroupedCard("Monitoring") {
+                CardRow {
+                    SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
+                        Toggle("New Device Alerts", isOn: Binding(
+                            get: { store.notifyOnUnknownDevice },
+                            set: { store.notifyOnUnknownDevice = $0 }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                    }
                 }
 
-                SettingsRow("Background Check", detail: "How often iNetwork checks for new devices in the background.") {
-                    DropSelect(
-                        "Background Check",
-                        options: backgroundIntervalOptions,
-                        selection: Binding(
-                            get: { store.backgroundPollingInterval },
-                            set: { store.backgroundPollingInterval = $0 }
+                CardDivider()
+
+                CardRow {
+                    SettingsRow("Background Check", detail: "How often iNetwork checks for new devices in the background.") {
+                        DropSelect(
+                            "Background Check",
+                            options: backgroundIntervalOptions,
+                            selection: Binding(
+                                get: { store.backgroundPollingInterval },
+                                set: { store.backgroundPollingInterval = $0 }
+                            )
                         )
-                    )
+                    }
                 }
 
-                SettingsRow("Live Refresh", detail: "How often speeds and devices update while iNetwork is active.") {
-                    DropSelect(
-                        "Live Refresh",
-                        options: liveIntervalOptions,
-                        selection: Binding(
-                            get: { store.pollingInterval },
-                            set: { store.pollingInterval = $0 }
+                CardDivider()
+
+                CardRow {
+                    SettingsRow("Live Refresh", detail: "How often speeds and devices update while iNetwork is active.") {
+                        DropSelect(
+                            "Live Refresh",
+                            options: liveIntervalOptions,
+                            selection: Binding(
+                                get: { store.pollingInterval },
+                                set: { store.pollingInterval = $0 }
+                            )
                         )
-                    )
+                    }
                 }
             }
 
             if let feedbackMessage {
-                Section {
-                    Label(feedbackMessage, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                GroupedCard {
+                    CardRow {
+                        Label(feedbackMessage, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
                 }
             }
 
             if let errorMessage {
-                Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                GroupedCard {
+                    CardRow {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                    }
                 }
             }
         }
-        .formStyle(.grouped)
-        .font(.system(size: 13))
         .alert("Reboot Tenda Router?", isPresented: $showRebootConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Reboot Now", role: .destructive) {
