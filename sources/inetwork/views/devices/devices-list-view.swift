@@ -7,8 +7,7 @@ struct DevicesListView: View {
 
     @Binding var searchText: String
     let onSelectDevice: (KnownDevice) -> Void
-
-    @State private var devicePendingDelete: KnownDevice?
+    let onOpenSavedDevices: () -> Void
 
     private var allMerged: [MergedDevice] {
         let merged = store.mergedDevices(from: knownDevices)
@@ -36,15 +35,33 @@ struct DevicesListView: View {
         allMerged.filter(\.isBlocked)
     }
 
-    private var offlineDevices: [MergedDevice] {
-        allMerged.filter { !$0.isOnline && !$0.isBlocked }
-    }
-
     var body: some View {
         PageScrollContainer {
             // Connected
             GroupedCard {
-                sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
+                HStack(spacing: 8) {
+                    sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
+
+                    Spacer()
+
+                    Button(action: onOpenSavedDevices) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "bookmark")
+                                .font(.system(size: 11, weight: .medium))
+                            Text("Saved Devices")
+                            if !knownDevices.isEmpty {
+                                Text("\(knownDevices.count)")
+                                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.appButton(.secondary, size: .small))
+                    .padding(.trailing, 2)
+                }
             } content: {
                 if connectedDevices.isEmpty {
                     emptyRow(
@@ -52,23 +69,27 @@ struct DevicesListView: View {
                         text: searchText.isEmpty ? "No connected devices" : "No connected devices match “\(searchText)”"
                     )
                 } else {
+                    CardRow(verticalPadding: 7) {
+                        connectedTableHeader
+                    }
+                    CardDivider()
+
                     ForEach(Array(connectedDevices.enumerated()), id: \.element.id) { index, device in
                         if index > 0 {
                             CardDivider()
                         }
                         CardRow(verticalPadding: 8) {
-                            DeviceRowView(
+                            ConnectedDeviceRowView(
                                 device: device,
-                                sectionKind: .connected,
+                                speedUnit: store.speedUnit,
+                                downloadPresetsKBps: store.downloadLimitPresetsKBps,
+                                uploadPresetsKBps: store.uploadLimitPresetsKBps,
                                 onEdit: { onSelectDevice(device.known) },
                                 onSetLimit: { down, up in
                                     Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
                                 },
                                 onToggleBlock: {
                                     Task { await store.quickToggleBlock(device: device.known) }
-                                },
-                                onForget: {
-                                    devicePendingDelete = device.known
                                 }
                             )
                         }
@@ -91,80 +112,45 @@ struct DevicesListView: View {
                             CardDivider()
                         }
                         CardRow(verticalPadding: 8) {
-                            DeviceRowView(
+                            BlockedDeviceRowView(
                                 device: device,
-                                sectionKind: .blocked,
                                 onEdit: { onSelectDevice(device.known) },
-                                onSetLimit: { down, up in
-                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                                },
-                                onToggleBlock: {
+                                onUnblock: {
                                     Task { await store.quickToggleBlock(device: device.known) }
-                                },
-                                onForget: {
-                                    devicePendingDelete = device.known
                                 }
                             )
                         }
                     }
                 }
             }
+        }
+    }
 
-            // Saved
-            GroupedCard {
-                sectionHeader(title: "Saved", count: "\(offlineDevices.count)")
-            } content: {
-                if offlineDevices.isEmpty {
-                    emptyRow(
-                        symbol: "bookmark.slash",
-                        text: "No saved devices"
-                    )
-                } else {
-                    ForEach(Array(offlineDevices.enumerated()), id: \.element.id) { index, device in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            DeviceRowView(
-                                device: device,
-                                sectionKind: .offline,
-                                onEdit: { onSelectDevice(device.known) },
-                                onSetLimit: { down, up in
-                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                                },
-                                onToggleBlock: {
-                                    Task { await store.quickToggleBlock(device: device.known) }
-                                },
-                                onForget: {
-                                    devicePendingDelete = device.known
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+    private var connectedTableHeader: some View {
+        HStack(spacing: 8) {
+            Text("Device")
+                .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
+
+            Text("IP Address")
+                .frame(width: 126, alignment: .center)
+
+            Text("Download")
+                .frame(width: 74, alignment: .center)
+
+            Text("Upload")
+                .frame(width: 74, alignment: .center)
+
+            Text("Download Limit")
+                .frame(width: 92, alignment: .center)
+
+            Text("Upload Limit")
+                .frame(width: 92, alignment: .center)
+
+            Color.clear
+                .frame(width: 26, height: 1)
         }
-        .alert(
-            "Forget “\(devicePendingDelete?.displayName ?? "Device")”?",
-            isPresented: Binding(
-                get: { devicePendingDelete != nil },
-                set: { if !$0 { devicePendingDelete = nil } }
-            )
-        ) {
-            Button("Cancel", role: .cancel) {
-                devicePendingDelete = nil
-            }
-            Button("Forget", role: .destructive) {
-                if let target = devicePendingDelete {
-                    store.deleteDevice(target)
-                }
-                devicePendingDelete = nil
-            }
-        } message: {
-            if let target = devicePendingDelete {
-                Text("This removes the saved record for \(target.macAddress) from iNetwork.")
-            }
-        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.secondary)
     }
 
     private func sectionHeader(title: String, count: String) -> some View {
@@ -216,39 +202,37 @@ struct DevicesListView: View {
     }
 }
 
-private enum DeviceSectionKind {
-    case connected
-    case blocked
-    case offline
-}
-
-private struct DeviceRowView: View {
+private struct ConnectedDeviceRowView: View {
     let device: MergedDevice
-    let sectionKind: DeviceSectionKind
+    let speedUnit: SpeedUnit
+    let downloadPresetsKBps: [Int]
+    let uploadPresetsKBps: [Int]
     let onEdit: () -> Void
     let onSetLimit: (Int, Int) -> Void
     let onToggleBlock: () -> Void
-    let onForget: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Clickable Icon + Name + Model opens Edit Device sheet
+        HStack(spacing: 8) {
+            // Column 1: Icon + Status Dot + Name + Model
             Button(action: onEdit) {
                 HStack(spacing: 10) {
                     ZStack(alignment: .bottomTrailing) {
                         Image(systemName: device.known.category.symbolName)
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(iconColor)
+                            .foregroundStyle(.primary)
                             .frame(width: 34, height: 34)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .background(
+                                device.isThisMac ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
 
                         Circle()
-                            .fill(statusColor)
+                            .fill(Color.green)
                             .frame(width: 8, height: 8)
                             .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
                     }
+                    .help(device.isThisMac ? "This Mac" : "")
 
-                    // Column 1: Name + Trusted Badge + Model underneath
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(device.displayName)
@@ -262,9 +246,119 @@ private struct DeviceRowView: View {
                                     .foregroundStyle(.green)
                                     .help("Trusted Device")
                             }
+                        }
 
-                            if device.isThisMac {
-                                badge("This Mac", color: .blue)
+                        if !device.known.deviceModel.isEmpty {
+                            Text(device.known.deviceModel)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(minWidth: 71, maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
+
+            // Column 2: IP Address
+            let displayIP = !device.ipAddress.isEmpty ? device.ipAddress : "—"
+            CopyableField(
+                text: displayIP,
+                isCopyable: displayIP != "—",
+                font: .system(size: 12).monospacedDigit(),
+                alignment: .center
+            )
+            .frame(width: 126, alignment: .center)
+
+            // Column 3: Live Download Speed (Green, plain value)
+            Text(NetworkFormatting.formatSpeed(kbps: device.downloadSpeedKBps, unit: speedUnit))
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(.green)
+                .lineLimit(1)
+                .frame(width: 74, alignment: .center)
+
+            // Column 4: Live Upload Speed (Orange, plain value)
+            Text(NetworkFormatting.formatSpeed(kbps: device.uploadSpeedKBps, unit: speedUnit))
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+                .frame(width: 74, alignment: .center)
+
+            // Column 5: Download Limit Dropdown (Neutral)
+            BandwidthLimitSelect(
+                activeLimitKBps: device.activeDownloadLimitKBps,
+                presetsKBps: downloadPresetsKBps,
+                unit: speedUnit,
+                onSelectLimit: { newDown in
+                    onSetLimit(newDown, device.activeUploadLimitKBps)
+                }
+            )
+            .frame(width: 92, alignment: .center)
+
+            // Column 6: Upload Limit Dropdown (Neutral)
+            BandwidthLimitSelect(
+                activeLimitKBps: device.activeUploadLimitKBps,
+                presetsKBps: uploadPresetsKBps,
+                unit: speedUnit,
+                onSelectLimit: { newUp in
+                    onSetLimit(device.activeDownloadLimitKBps, newUp)
+                }
+            )
+            .frame(width: 92, alignment: .center)
+
+            // Column 7: Actions Menu (Edit + Block only, no separator, no Forget)
+            DeviceActionsMenu(
+                macAddress: device.macAddress,
+                isBlocked: false,
+                onEdit: onEdit,
+                onToggleBlock: onToggleBlock,
+                onForget: nil
+            )
+            .equatable()
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct BlockedDeviceRowView: View {
+    let device: MergedDevice
+    let onEdit: () -> Void
+    let onUnblock: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onEdit) {
+                HStack(spacing: 10) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: device.known.category.symbolName)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.red)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                device.isThisMac ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(device.displayName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            if device.known.isTrusted {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.green)
+                                    .help("Trusted Device")
                             }
                         }
 
@@ -281,17 +375,6 @@ private struct DeviceRowView: View {
             }
             .buttonStyle(.plain)
 
-            // Column 2: IP Address
-            let displayIP = sectionKind == .connected && !device.ipAddress.isEmpty ? device.ipAddress : "—"
-            CopyableField(
-                text: displayIP,
-                isCopyable: displayIP != "—",
-                font: .system(size: 12).monospacedDigit(),
-                alignment: .leading
-            )
-            .frame(width: 118, alignment: .leading)
-
-            // Column 3: MAC Address
             CopyableField(
                 text: device.macAddress,
                 isCopyable: !device.macAddress.isEmpty,
@@ -300,122 +383,64 @@ private struct DeviceRowView: View {
             )
             .frame(width: 146, alignment: .leading)
 
-            // Column 4 & 5: Speed Limit Selects / Unblock-only / Offline Menu
-            switch sectionKind {
-            case .connected:
-                HStack(spacing: 6) {
-                    SpeedLimitSelect(
-                        symbolName: "arrow.down",
-                        speedText: NetworkFormatting.formatSpeed(kbps: device.downloadSpeedKBps),
-                        tint: .green,
-                        activeLimitKBps: device.activeDownloadLimitKBps,
-                        onSelectLimit: { newDown in
-                            onSetLimit(newDown, device.activeUploadLimitKBps)
-                        }
-                    )
-                    .frame(width: 102, alignment: .trailing)
+            Spacer()
 
-                    SpeedLimitSelect(
-                        symbolName: "arrow.up",
-                        speedText: NetworkFormatting.formatSpeed(kbps: device.uploadSpeedKBps),
-                        tint: .orange,
-                        activeLimitKBps: device.activeUploadLimitKBps,
-                        onSelectLimit: { newUp in
-                            onSetLimit(device.activeDownloadLimitKBps, newUp)
-                        }
-                    )
-                    .frame(width: 102, alignment: .trailing)
-                }
-
-                DeviceActionsMenu(
-                    macAddress: device.macAddress,
-                    isBlocked: false,
-                    onEdit: onEdit,
-                    onToggleBlock: onToggleBlock,
-                    onForget: onForget
-                )
-                .equatable()
-
-            case .blocked:
-                // Blocked devices show ONLY the Unblock button (no ⋯ dropdown)
-                Spacer()
-                    .frame(width: 128)
-                Button("Unblock", action: onToggleBlock)
-                    .buttonStyle(.appButton(.secondary, size: .small))
-
-            case .offline:
-                // No redundant "Offline" text inside the row
-                Spacer()
-                    .frame(width: 210)
-
-                DeviceActionsMenu(
-                    macAddress: device.macAddress,
-                    isBlocked: false,
-                    onEdit: onEdit,
-                    onToggleBlock: onToggleBlock,
-                    onForget: onForget
-                )
-                .equatable()
-            }
+            Button("Unblock", action: onUnblock)
+                .buttonStyle(.appButton(.secondary, size: .small))
         }
         .padding(.vertical, 2)
     }
-
-    private var iconColor: Color {
-        switch sectionKind {
-        case .blocked: .red
-        case .connected: .primary
-        case .offline: .secondary
-        }
-    }
-
-    private var statusColor: Color {
-        switch sectionKind {
-        case .blocked: .red
-        case .connected: .green
-        case .offline: .gray
-        }
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1.5)
-            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .foregroundStyle(color)
-    }
 }
 
-private struct DeviceActionsMenu: View, Equatable {
+struct DeviceActionsMenu: View, Equatable {
     let macAddress: String
     let isBlocked: Bool
+    let canForget: Bool
     let onEdit: () -> Void
     let onToggleBlock: () -> Void
-    let onForget: () -> Void
+    let onForget: (() -> Void)?
 
     @State private var hovering = false
 
+    init(
+        macAddress: String,
+        isBlocked: Bool,
+        onEdit: @escaping () -> Void,
+        onToggleBlock: @escaping () -> Void,
+        onForget: (() -> Void)? = nil
+    ) {
+        self.macAddress = macAddress
+        self.isBlocked = isBlocked
+        self.canForget = onForget != nil
+        self.onEdit = onEdit
+        self.onToggleBlock = onToggleBlock
+        self.onForget = onForget
+    }
+
     nonisolated static func == (lhs: DeviceActionsMenu, rhs: DeviceActionsMenu) -> Bool {
-        lhs.macAddress == rhs.macAddress && lhs.isBlocked == rhs.isBlocked
+        lhs.macAddress == rhs.macAddress
+            && lhs.isBlocked == rhs.isBlocked
+            && lhs.canForget == rhs.canForget
     }
 
     var body: some View {
         Menu {
             Button("Edit Device…", action: onEdit)
 
-            Divider()
-
-            Button(role: .destructive, action: onToggleBlock) {
-                Text("Block Internet Access")
-                    .foregroundStyle(.red)
+            if isBlocked {
+                Button("Unblock Internet Access", action: onToggleBlock)
+            } else {
+                Button(role: .destructive, action: onToggleBlock) {
+                    Text("Block Internet Access")
+                        .foregroundStyle(.red)
+                }
             }
 
-            Button(role: .destructive, action: onForget) {
-                Text("Forget Device…")
-                    .foregroundStyle(.red)
+            if let onForget {
+                Button(role: .destructive, action: onForget) {
+                    Text("Forget Device…")
+                        .foregroundStyle(.red)
+                }
             }
         } label: {
             Image(systemName: "ellipsis")

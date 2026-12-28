@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SpeedChartView: View {
     let points: [LiveSpeedPoint]
+    let speedUnit: SpeedUnit
 
     private var yAxisTicks: [Double] {
         let peak = points.reduce(0.0) { max($0, max($1.downloadKBps, $1.uploadKBps)) }
@@ -48,22 +49,58 @@ struct SpeedChartView: View {
     }
 
     private func formatAxisLabel(kbps: Double) -> String {
-        if kbps <= 0 {
-            return "0 KB"
-        } else if kbps >= 1_048_576 {
-            let gb = kbps / 1_048_576.0
-            if gb.truncatingRemainder(dividingBy: 1) == 0 {
-                return "\(Int(gb)) GB"
+        switch speedUnit {
+        case .mixed:
+            if kbps <= 0 {
+                return "0 KB"
+            } else if kbps >= 1_048_576 {
+                let gb = kbps / 1_048_576.0
+                if gb.truncatingRemainder(dividingBy: 1) == 0 {
+                    return "\(Int(gb)) GB"
+                }
+                return String(format: "%.1f GB", gb)
+            } else if kbps >= 1024 {
+                let mb = kbps / 1024.0
+                if mb.truncatingRemainder(dividingBy: 1) == 0 {
+                    return "\(Int(mb)) MB"
+                }
+                return String(format: "%.1f MB", mb)
+            } else if kbps >= 128 {
+                let mbps = kbps / 128.0
+                if mbps.truncatingRemainder(dividingBy: 1) == 0 {
+                    return "\(Int(mbps)) Mb"
+                }
+                return String(format: "%.1f Mb", mbps)
+            } else {
+                return "\(Int(kbps.rounded())) KB"
             }
-            return String(format: "%.1f GB", gb)
-        } else if kbps >= 1024 {
-            let mb = kbps / 1024.0
-            if mb.truncatingRemainder(dividingBy: 1) == 0 {
-                return "\(Int(mb)) MB"
+        case .kBps:
+            if kbps <= 0 {
+                return "0 KB"
+            } else if kbps >= 1_048_576 {
+                let gb = kbps / 1_048_576.0
+                if gb.truncatingRemainder(dividingBy: 1) == 0 {
+                    return "\(Int(gb)) GB"
+                }
+                return String(format: "%.1f GB", gb)
+            } else if kbps >= 1024 {
+                let mb = kbps / 1024.0
+                if mb.truncatingRemainder(dividingBy: 1) == 0 {
+                    return "\(Int(mb)) MB"
+                }
+                return String(format: "%.1f MB", mb)
+            } else {
+                return "\(Int(kbps.rounded())) KB"
             }
-            return String(format: "%.1f MB", mb)
-        } else {
-            return "\(Int(kbps.rounded())) KB"
+        case .mbps:
+            if kbps <= 0 {
+                return "0 Mb"
+            }
+            let mbps = kbps / 128.0
+            if mbps.truncatingRemainder(dividingBy: 1) == 0 {
+                return "\(Int(mbps)) Mb"
+            }
+            return String(format: "%.1f Mb", mbps)
         }
     }
 

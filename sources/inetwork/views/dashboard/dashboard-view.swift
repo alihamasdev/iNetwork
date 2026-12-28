@@ -81,7 +81,7 @@ struct DashboardView: View {
                             .frame(height: 44)
 
                         metricColumn(
-                            value: NetworkFormatting.formatSpeed(kbps: store.overview.totalDownloadKBps),
+                            value: NetworkFormatting.formatSpeed(kbps: store.overview.totalDownloadKBps, unit: store.speedUnit),
                             label: "Download Speed",
                             symbol: "arrow.down.to.line",
                             color: .green
@@ -91,7 +91,7 @@ struct DashboardView: View {
                             .frame(height: 44)
 
                         metricColumn(
-                            value: NetworkFormatting.formatSpeed(kbps: store.overview.totalUploadKBps),
+                            value: NetworkFormatting.formatSpeed(kbps: store.overview.totalUploadKBps, unit: store.speedUnit),
                             label: "Upload Speed",
                             symbol: "arrow.up.to.line",
                             color: .orange
@@ -102,7 +102,7 @@ struct DashboardView: View {
 
             GroupedCard {
                 CardRow(verticalPadding: 12) {
-                    SpeedChartView(points: store.liveSpeedHistory)
+                    SpeedChartView(points: store.liveSpeedHistory, speedUnit: store.speedUnit)
                 }
             }
         }

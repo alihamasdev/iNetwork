@@ -123,6 +123,19 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         self.window = win
     }
 
+    private var currentSearchText: String {
+        get {
+            navModel.selection == .savedDevices ? navModel.savedDeviceSearchText : navModel.deviceSearchText
+        }
+        set {
+            if navModel.selection == .savedDevices {
+                navModel.savedDeviceSearchText = newValue
+            } else {
+                navModel.deviceSearchText = newValue
+            }
+        }
+    }
+
     private func syncToolbarAndStore() {
         let route = navModel.selection
         window?.title = route.rawValue
@@ -133,23 +146,28 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         guard let toolbar = window?.toolbar else { return }
 
-        let showDevicesControls = (route == .devices)
+        let showSearchControls = (route == .devices || route == .savedDevices)
+        let showSort = (route == .devices)
         let showRefresh = (route == .status)
 
-        if !showDevicesControls {
-            isSearchingDevices = false
+        isSearchingDevices = false
+        if !showSearchControls {
             searchToolbarItem = nil
         }
 
-        let showSearchField = showDevicesControls && (isSearchingDevices || !navModel.deviceSearchText.isEmpty)
-        let showSearchButton = showDevicesControls && !showSearchField
+        let showSearchField = showSearchControls && !currentSearchText.isEmpty
+        let showSearchButton = showSearchControls && !showSearchField
 
         syncToolbarItem(searchButtonID, in: toolbar, visible: showSearchButton)
         syncToolbarItem(searchFieldID, in: toolbar, visible: showSearchField)
-        syncToolbarItem(sortID, in: toolbar, visible: showDevicesControls)
+        syncToolbarItem(sortID, in: toolbar, visible: showSort)
         syncToolbarItem(refreshID, in: toolbar, visible: showRefresh)
 
-        if showDevicesControls {
+        if showSearchField {
+            searchToolbarItem?.searchField.stringValue = currentSearchText
+        }
+
+        if showSort {
             updateSortMenu()
         }
     }
@@ -263,7 +281,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             field.delegate = self
             field.target = self
             field.action = #selector(searchChanged(_:))
-            field.stringValue = navModel.deviceSearchText
+            field.stringValue = currentSearchText
 
             let item = NSSearchToolbarItem(itemIdentifier: id)
             item.searchField = field
@@ -342,18 +360,18 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     }
 
     @objc private func searchChanged(_ sender: NSSearchField) {
-        navModel.deviceSearchText = sender.stringValue
+        currentSearchText = sender.stringValue
     }
 
     func controlTextDidChange(_ notification: Notification) {
         if let field = notification.object as? NSSearchField {
-            navModel.deviceSearchText = field.stringValue
+            currentSearchText = field.stringValue
         }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard Date.now.timeIntervalSince(searchOpenedAt) > 0.35 else { return }
-        if navModel.deviceSearchText.isEmpty, isSearchingDevices,
+        if currentSearchText.isEmpty, isSearchingDevices,
            let toolbar = window?.toolbar,
            let idx = toolbar.items.firstIndex(where: { $0.itemIdentifier == searchFieldID }) {
             isSearchingDevices = false

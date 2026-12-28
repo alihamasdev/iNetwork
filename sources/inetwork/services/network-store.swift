@@ -101,6 +101,42 @@ final class NetworkStore {
         }
     }
 
+    var speedUnit: SpeedUnit = {
+        if let raw = UserDefaults.standard.string(forKey: "speedUnit"),
+           let parsed = SpeedUnit(rawValue: raw) {
+            return parsed
+        }
+        return .mixed
+    }() {
+        didSet {
+            UserDefaults.standard.set(speedUnit.rawValue, forKey: "speedUnit")
+        }
+    }
+
+    var downloadLimitPresetsKBps: [Int] = {
+        if let saved = UserDefaults.standard.array(forKey: "downloadLimitPresetsKBps") as? [Int] {
+            let cleaned = Array(Set(saved.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps })).sorted()
+            if !cleaned.isEmpty { return cleaned }
+        }
+        return AppConfig.defaultSpeedLimitPresetsKBps
+    }() {
+        didSet {
+            UserDefaults.standard.set(downloadLimitPresetsKBps, forKey: "downloadLimitPresetsKBps")
+        }
+    }
+
+    var uploadLimitPresetsKBps: [Int] = {
+        if let saved = UserDefaults.standard.array(forKey: "uploadLimitPresetsKBps") as? [Int] {
+            let cleaned = Array(Set(saved.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps })).sorted()
+            if !cleaned.isEmpty { return cleaned }
+        }
+        return AppConfig.defaultSpeedLimitPresetsKBps
+    }() {
+        didSet {
+            UserDefaults.standard.set(uploadLimitPresetsKBps, forKey: "uploadLimitPresetsKBps")
+        }
+    }
+
     var onAppearanceChange: ((AppAppearance) -> Void)?
 
     private(set) var isWindowOpen: Bool = true
@@ -130,6 +166,9 @@ final class NetworkStore {
     private var hasVerifiedLoginPasswordState = false
     private var wasDisconnected = false
     private var lastAutoRestoreAttempt: [String: Date] = [:]
+    private var currentGatewayMAC: String?
+    private var isCurrentGatewayVerifiedSupported = false
+    private var consecutiveFailureCount = 0
 
     var activeAdapter: any RouterAdapter {
         tendaAdapter
@@ -150,7 +189,54 @@ final class NetworkStore {
         self.routerHost = resolvedHost
         let savedPassword = KeychainService.loadPassword(account: resolvedHost)
         self.tendaAdapter = TendaRouterAdapter(host: resolvedHost, password: savedPassword)
+
+        if let detected = detectedGateway, !detected.isEmpty {
+            let mac = RouterFingerprintService.lookupGatewayMAC(for: resolvedHost)
+            self.currentGatewayMAC = mac
+            applyCachedCompatibility(forHost: resolvedHost, gatewayMAC: mac)
+        } else if !isUsingCustomHost {
+            self.compatibility = .offline
+        }
+
         startNetworkPathMonitor()
+    }
+
+    private func applyCachedCompatibility(forHost host: String, gatewayMAC: String?) {
+        consecutiveFailureCount = 0
+        guard let mac = gatewayMAC, let cached = RouterCompatibilityCache.load(mac: mac) else {
+            isCurrentGatewayVerifiedSupported = false
+            compatibility = .supportedTenda
+            return
+        }
+
+        switch cached.kind {
+        case .supportedTenda:
+            isCurrentGatewayVerifiedSupported = true
+            compatibility = .supportedTenda
+        case .unsupportedRouter, .mobileHotspot:
+            isCurrentGatewayVerifiedSupported = false
+            compatibility = RouterCompatibilityCache.toCompatibility(cached, gatewayIP: host)
+            Task { [weak self] in
+                await self?.quietRecheckUnsupported(host: host, mac: mac)
+            }
+        }
+    }
+
+    /// Performs a single quiet probe when reconnecting to a previously-unsupported router MAC
+    /// in case firmware/support changed, without flashing errors or starting fast polling.
+    private func quietRecheckUnsupported(host: String, mac: String) async {
+        await tendaAdapter.configure(host: host, password: KeychainService.loadPassword(account: host))
+        guard let snapshot = try? await activeAdapter.fetchStatus() else { return }
+        guard routerHost == host else { return }
+
+        RouterCompatibilityCache.save(.supportedTenda, forMAC: mac)
+        currentGatewayMAC = mac
+        isCurrentGatewayVerifiedSupported = true
+        consecutiveFailureCount = 0
+        compatibility = .supportedTenda
+        connectionError = nil
+        processStatusSnapshot(snapshot)
+        startPolling()
     }
 
     private func startNetworkPathMonitor() {
@@ -167,29 +253,46 @@ final class NetworkStore {
         let detected = GatewayDiscoveryService.detectDefaultGateway()
         guard let detected, !detected.isEmpty else {
             compatibility = .offline
+            currentGatewayMAC = nil
+            isCurrentGatewayVerifiedSupported = false
+            consecutiveFailureCount = 0
             overview = .empty
             liveDevicesByMAC.removeAll()
             return
         }
-        guard detected != routerHost || compatibility != .supportedTenda else { return }
+
+        let detectedMAC = RouterFingerprintService.lookupGatewayMAC(for: detected)
+        if currentGatewayMAC == nil, let detectedMAC {
+            currentGatewayMAC = detectedMAC
+        }
+
+        let hostChanged = (detected != routerHost)
+        let macChanged = (detectedMAC != nil && currentGatewayMAC != nil && detectedMAC != currentGatewayMAC)
+        let recoveredFromOffline = (compatibility == .offline)
+
+        guard hostChanged || macChanged || recoveredFromOffline else { return }
 
         routerHost = detected
+        currentGatewayMAC = detectedMAC
         hasCompletedInitialPoll = false
         hasVerifiedLoginPasswordState = false
-        compatibility = .supportedTenda
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
         liveSpeedHistory.removeAll()
         overview = .empty
         connectionError = nil
 
+        applyCachedCompatibility(forHost: detected, gatewayMAC: detectedMAC)
+
         let savedPassword = KeychainService.loadPassword(account: detected)
         Task {
             await tendaAdapter.configure(host: detected, password: savedPassword)
-            if isWindowOpen {
-                await refreshNow()
+            if compatibility == .supportedTenda {
+                if isWindowOpen {
+                    await refreshNow()
+                }
+                startPolling()
             }
-            startPolling()
         }
     }
 
@@ -197,11 +300,33 @@ final class NetworkStore {
         isCheckingCompatibility = true
         defer { isCheckingCompatibility = false }
         let detected = isUsingCustomHost ? routerHost : GatewayDiscoveryService.detectDefaultGateway()
-        if let detected, !detected.isEmpty {
-            routerHost = detected
-            await tendaAdapter.configure(host: detected, password: KeychainService.loadPassword(account: detected))
+        guard let detected, !detected.isEmpty else {
+            compatibility = .offline
+            return
         }
+
+        routerHost = detected
+        await tendaAdapter.configure(host: detected, password: KeychainService.loadPassword(account: detected))
+
+        // Try the real Tenda status endpoint first so an already-supported router recovers directly.
+        if let snapshot = try? await activeAdapter.fetchStatus() {
+            let mac = RouterFingerprintService.lookupGatewayMAC(for: detected)
+            currentGatewayMAC = mac
+            isCurrentGatewayVerifiedSupported = true
+            consecutiveFailureCount = 0
+            compatibility = .supportedTenda
+            connectionError = nil
+            if let mac {
+                RouterCompatibilityCache.save(.supportedTenda, forMAC: mac)
+            }
+            processStatusSnapshot(snapshot)
+            startPolling()
+            return
+        }
+
         let result = await RouterFingerprintService.detect(gatewayIP: detected)
+        currentGatewayMAC = RouterFingerprintService.lookupGatewayMAC(for: detected)
+        isCurrentGatewayVerifiedSupported = (result == .supportedTenda)
         compatibility = result
         if result == .supportedTenda {
             connectionError = nil
@@ -277,12 +402,16 @@ final class NetworkStore {
         startPolling()
     }
 
+    private func isDevicesRoute(_ destination: SidebarDestination) -> Bool {
+        destination == .devices || destination == .savedDevices
+    }
+
     func setActiveDestination(_ destination: SidebarDestination) {
         guard activeDestination != destination else { return }
-        let wasDevices = (activeDestination == .devices)
-        let isDevices = (destination == .devices)
+        let wasDevices = isDevicesRoute(activeDestination)
+        let isDevices = isDevicesRoute(destination)
         activeDestination = destination
-        // Only switch QoS polling rate when entering or leaving Devices;
+        // Only switch QoS polling rate when entering or leaving Devices routes;
         // Status polling continues uninterrupted across all pages.
         if wasDevices != isDevices {
             startQosPolling()
@@ -327,7 +456,7 @@ final class NetworkStore {
                 guard let self else { break }
 
                 let shouldLiveQosPoll = self.isWindowOpen
-                    && self.activeDestination == .devices
+                    && self.isDevicesRoute(self.activeDestination)
                     && self.compatibility == .supportedTenda
 
                 let shouldBackgroundQosPoll = !shouldLiveQosPoll
@@ -353,7 +482,7 @@ final class NetworkStore {
 
     func refreshNow() async {
         await refreshStatusNow()
-        if activeDestination == .devices {
+        if isDevicesRoute(activeDestination) {
             await refreshQosNow()
         }
     }
@@ -389,12 +518,27 @@ final class NetworkStore {
     }
 
     private func markConnectedIfNeeded() {
+        consecutiveFailureCount = 0
         if wasDisconnected {
             wasDisconnected = false
             recordEvent(type: .connectionRestored, message: "Reconnected to router at \(routerHost).")
         }
         connectionError = nil
         compatibility = .supportedTenda
+
+        if !isCurrentGatewayVerifiedSupported {
+            isCurrentGatewayVerifiedSupported = true
+            let mac = currentGatewayMAC ?? RouterFingerprintService.lookupGatewayMAC(for: routerHost)
+            if let mac {
+                currentGatewayMAC = mac
+                RouterCompatibilityCache.save(.supportedTenda, forMAC: mac)
+            }
+        } else if currentGatewayMAC == nil,
+                  let mac = RouterFingerprintService.lookupGatewayMAC(for: routerHost) {
+            currentGatewayMAC = mac
+            RouterCompatibilityCache.save(.supportedTenda, forMAC: mac)
+        }
+
         if !hasVerifiedLoginPasswordState {
             hasVerifiedLoginPasswordState = true
             Task { await clearStaleKeychainPasswordIfRemoved() }
@@ -402,32 +546,71 @@ final class NetworkStore {
     }
 
     private func handleRouterError(_ error: Error) async {
+        // Ignore task cancellations (e.g. switching tabs or restarting a polling loop).
+        if Task.isCancelled || error is CancellationError {
+            return
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return
+        }
+
         if let routerError = error as? RouterError {
             if case .authenticationRequired = routerError {
                 compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true
-            } else if case .authenticationFailed = routerError {
+                return
+            }
+            if case .authenticationFailed = routerError {
                 compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true
-            } else {
-                let detectedIP = isUsingCustomHost ? routerHost : GatewayDiscoveryService.detectDefaultGateway()
-                let fingerprinted = await RouterFingerprintService.detect(gatewayIP: detectedIP)
-                compatibility = fingerprinted
+                return
             }
-            let message = routerError.errorDescription ?? routerError.localizedDescription
-            if !wasDisconnected {
-                wasDisconnected = true
-                recordEvent(type: .connectionLost, message: message)
-            }
-            connectionError = message
-        } else {
-            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            if !wasDisconnected {
-                wasDisconnected = true
-                recordEvent(type: .connectionLost, message: message)
-            }
-            connectionError = message
         }
+
+        consecutiveFailureCount += 1
+
+        // If this gateway MAC is already verified as a supported Tenda, never flip to
+        // "Unsupported Router" on transient hiccups — only check if the network actually changed.
+        if isCurrentGatewayVerifiedSupported {
+            if !isUsingCustomHost {
+                let detectedIP = GatewayDiscoveryService.detectDefaultGateway()
+                guard let detectedIP, !detectedIP.isEmpty else {
+                    compatibility = .offline
+                    return
+                }
+                let detectedMAC = RouterFingerprintService.lookupGatewayMAC(for: detectedIP)
+                if detectedIP != routerHost || (detectedMAC != nil && currentGatewayMAC != nil && detectedMAC != currentGatewayMAC) {
+                    syncDetectedGatewayIfAuto()
+                    return
+                }
+            }
+
+            // Silently tolerate 1-2 dropped packets; show a soft reconnecting banner on 3+.
+            if consecutiveFailureCount >= 3 {
+                let message = "Cannot reach router at \(routerHost). Retrying…"
+                if !wasDisconnected {
+                    wasDisconnected = true
+                    recordEvent(type: .connectionLost, message: message)
+                }
+                connectionError = message
+            }
+            return
+        }
+
+        // Unverified gateway: require 2 consecutive failures before fingerprinting so a single
+        // startup hiccup never causes a false "Unsupported Router" screen.
+        guard consecutiveFailureCount >= 2 else { return }
+
+        let detectedIP = isUsingCustomHost ? routerHost : GatewayDiscoveryService.detectDefaultGateway()
+        let fingerprinted = await RouterFingerprintService.detect(gatewayIP: detectedIP)
+        compatibility = fingerprinted
+
+        let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        if !wasDisconnected {
+            wasDisconnected = true
+            recordEvent(type: .connectionLost, message: message)
+        }
+        connectionError = message
     }
 
     private func processStatusSnapshot(_ snapshot: RouterStatusSnapshot) {
@@ -653,7 +836,7 @@ final class NetworkStore {
                         type: .limitRestored,
                         mac: mac,
                         deviceName: displayName,
-                        message: "Re-applied saved speed limit (↓ \(NetworkFormatting.formatLimit(kbps: update.downloadLimitKBps)) / ↑ \(NetworkFormatting.formatLimit(kbps: update.uploadLimitKBps))) to \(displayName)."
+                        message: "Re-applied saved speed limit (↓ \(NetworkFormatting.formatLimit(kbps: update.downloadLimitKBps, unit: self.speedUnit)) / ↑ \(NetworkFormatting.formatLimit(kbps: update.uploadLimitKBps, unit: self.speedUnit))) to \(displayName)."
                     )
                 }
             } catch {
@@ -712,7 +895,7 @@ final class NetworkStore {
                 type: .limitChanged,
                 mac: device.macAddress,
                 deviceName: device.displayName,
-                message: "Set \(device.displayName) limit to ↓ \(NetworkFormatting.formatLimit(kbps: downloadLimitKBps)) / ↑ \(NetworkFormatting.formatLimit(kbps: uploadLimitKBps))."
+                message: "Set \(device.displayName) limit to ↓ \(NetworkFormatting.formatLimit(kbps: downloadLimitKBps, unit: speedUnit)) / ↑ \(NetworkFormatting.formatLimit(kbps: uploadLimitKBps, unit: speedUnit))."
             )
         }
         if blockChanged {
@@ -745,9 +928,9 @@ final class NetworkStore {
                 isTrusted: device.isTrusted,
                 downloadLimitKBps: downloadKBps,
                 uploadLimitKBps: uploadKBps,
-                isBlocked: false
+                isBlocked: device.isBlocked
             )
-            flashBanner("Updated \(device.displayName) limit to \(NetworkFormatting.formatLimit(kbps: downloadKBps))")
+            flashBanner("Updated \(device.displayName) limit to \(NetworkFormatting.formatLimit(kbps: downloadKBps, unit: speedUnit))")
         } catch {
             connectionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

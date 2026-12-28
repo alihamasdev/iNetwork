@@ -7,6 +7,95 @@ enum RouterCompatibility: Sendable, Equatable {
     case offline
 }
 
+struct CachedRouterRecord: Codable, Sendable, Equatable {
+    enum Kind: String, Codable, Sendable {
+        case supportedTenda
+        case unsupportedRouter
+        case mobileHotspot
+    }
+
+    let kind: Kind
+    let brand: String?
+    let model: String?
+    let isTendaModel: Bool
+    let updatedAt: Date
+}
+
+enum RouterCompatibilityCache {
+    private static let storageKey = "knownRouterCompatibilityByMAC"
+
+    static func load(mac: String) -> CachedRouterRecord? {
+        let normalized = NetworkFormatting.normalizeMAC(mac)
+        guard !normalized.isEmpty else { return nil }
+        return loadAll()[normalized]
+    }
+
+    static func save(_ compatibility: RouterCompatibility, forMAC mac: String) {
+        let normalized = NetworkFormatting.normalizeMAC(mac)
+        guard !normalized.isEmpty else { return }
+
+        let record: CachedRouterRecord
+        switch compatibility {
+        case .supportedTenda:
+            record = CachedRouterRecord(
+                kind: .supportedTenda,
+                brand: "Tenda",
+                model: nil,
+                isTendaModel: true,
+                updatedAt: .now
+            )
+        case .unsupportedRouter(let brand, let model, _, let isTendaModel):
+            record = CachedRouterRecord(
+                kind: .unsupportedRouter,
+                brand: brand,
+                model: model,
+                isTendaModel: isTendaModel,
+                updatedAt: .now
+            )
+        case .mobileHotspot:
+            record = CachedRouterRecord(
+                kind: .mobileHotspot,
+                brand: nil,
+                model: nil,
+                isTendaModel: false,
+                updatedAt: .now
+            )
+        case .offline:
+            return
+        }
+
+        var all = loadAll()
+        all[normalized] = record
+        if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+
+    static func toCompatibility(_ record: CachedRouterRecord, gatewayIP: String) -> RouterCompatibility {
+        switch record.kind {
+        case .supportedTenda:
+            return .supportedTenda
+        case .unsupportedRouter:
+            return .unsupportedRouter(
+                brand: record.brand,
+                model: record.model,
+                gatewayIP: gatewayIP,
+                isTendaModel: record.isTendaModel
+            )
+        case .mobileHotspot:
+            return .mobileHotspot(gatewayIP: gatewayIP)
+        }
+    }
+
+    private static func loadAll() -> [String: CachedRouterRecord] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode([String: CachedRouterRecord].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+}
+
 enum RouterFingerprintService {
     static func detect(gatewayIP: String?) async -> RouterCompatibility {
         guard let ip = gatewayIP?.trimmingCharacters(in: .whitespacesAndNewlines), !ip.isEmpty else {
@@ -14,16 +103,17 @@ enum RouterFingerprintService {
         }
 
         // 1. Lookup gateway MAC in ARP table -> OUI manufacturer
-        let gatewayMAC = lookupArpMAC(for: ip)
+        let gatewayMAC = lookupGatewayMAC(for: ip)
         let ouiVendor = gatewayMAC.flatMap { OuiVendorService.shared.lookupVendor(mac: $0) }
         let isRandomizedGatewayMAC = gatewayMAC.map { NetworkFormatting.isRandomizedMAC($0) } ?? false
 
         // 2. Quick HTTP probe on http://<gatewayIP>/
         let httpResult = await probeHTTP(host: ip)
 
+        let result: RouterCompatibility
         switch httpResult {
         case .tendaGoAhead:
-            return .supportedTenda
+            result = .supportedTenda
 
         case .httpResponse(let serverHeader, let pageTitle, let bodySnippet):
             let combined = "\(serverHeader) \(pageTitle) \(bodySnippet)".lowercased()
@@ -31,7 +121,7 @@ enum RouterFingerprintService {
             let inferredModel = inferModel(fromTitle: pageTitle, brand: inferredBrand)
             let isTenda = (inferredBrand?.lowercased().contains("tenda") ?? false)
                 || (ouiVendor?.lowercased().contains("tenda") ?? false)
-            return .unsupportedRouter(
+            result = .unsupportedRouter(
                 brand: inferredBrand ?? ouiVendor,
                 model: inferredModel,
                 gatewayIP: ip,
@@ -40,14 +130,19 @@ enum RouterFingerprintService {
 
         case .unreachable:
             if isLikelyHotspot(ip: ip, ouiVendor: ouiVendor, isRandomizedMAC: isRandomizedGatewayMAC) {
-                return .mobileHotspot(gatewayIP: ip)
-            }
-            if let vendor = ouiVendor {
+                result = .mobileHotspot(gatewayIP: ip)
+            } else if let vendor = ouiVendor {
                 let isTenda = vendor.lowercased().contains("tenda")
-                return .unsupportedRouter(brand: vendor, model: nil, gatewayIP: ip, isTendaModel: isTenda)
+                result = .unsupportedRouter(brand: vendor, model: nil, gatewayIP: ip, isTendaModel: isTenda)
+            } else {
+                result = .unsupportedRouter(brand: nil, model: nil, gatewayIP: ip, isTendaModel: false)
             }
-            return .unsupportedRouter(brand: nil, model: nil, gatewayIP: ip, isTendaModel: false)
         }
+
+        if let mac = gatewayMAC {
+            RouterCompatibilityCache.save(result, forMAC: mac)
+        }
+        return result
     }
 
     // MARK: - Private Helpers
@@ -92,7 +187,7 @@ enum RouterFingerprintService {
         }
     }
 
-    private static func lookupArpMAC(for ip: String) -> String? {
+    static func lookupGatewayMAC(for ip: String) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/arp")
         process.arguments = ["-n", ip]

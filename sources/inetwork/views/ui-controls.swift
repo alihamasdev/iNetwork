@@ -401,34 +401,29 @@ private struct AnchorCaptureView: NSViewRepresentable {
     }
 }
 
-// MARK: - SpeedLimitSelect (Inline Live Speed + Speed Limit Picker)
+// MARK: - BandwidthLimitSelect (Neutral Speed Limit Picker)
 
-struct SpeedLimitSelect: View {
-    let symbolName: String
-    let speedText: String
-    let tint: Color
+struct BandwidthLimitSelect: View {
     let activeLimitKBps: Int
+    let presetsKBps: [Int]
+    let unit: SpeedUnit
     let onSelectLimit: (Int) -> Void
 
     @State private var hovering = false
     @State private var isOpen = false
     @State private var anchorView: NSView?
 
-    private static let presets: [SelectOption<Int>] = [
-        SelectOption("Unlimited", value: 0),
-        SelectOption("128 KB/s", value: 128),
-        SelectOption("256 KB/s", value: 256),
-        SelectOption("512 KB/s", value: 512),
-        SelectOption("1 MB/s", value: 1024),
-        SelectOption("2 MB/s", value: 2048)
-    ]
+    private var options: [SelectOption<Int>] {
+        var values = [0] + presetsKBps.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps }
+        if activeLimitKBps > 0 && activeLimitKBps < AppConfig.tendaUnlimitedKBps && !values.contains(activeLimitKBps) {
+            values.append(activeLimitKBps)
+        }
+        let sorted = Array(Set(values)).sorted()
+        return sorted.map { SelectOption(NetworkFormatting.formatLimit(kbps: $0, unit: unit), value: $0) }
+    }
 
-    private var isLimited: Bool { activeLimitKBps > 0 }
-
-    private var selectedPresetValue: Int {
-        if activeLimitKBps <= 0 { return 0 }
-        let values = [128, 256, 512, 1024, 2048]
-        return values.min(by: { abs($0 - activeLimitKBps) < abs($1 - activeLimitKBps) }) ?? 0
+    private var isLimited: Bool {
+        activeLimitKBps > 0 && activeLimitKBps < AppConfig.tendaUnlimitedKBps
     }
 
     var body: some View {
@@ -436,40 +431,21 @@ struct SpeedLimitSelect: View {
             openMenu()
         } label: {
             HStack(spacing: 4) {
-                VStack(alignment: .trailing, spacing: 1) {
-                    HStack(spacing: 3) {
-                        Image(systemName: symbolName)
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(speedText)
-                            .font(.system(size: 11.5).monospacedDigit())
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(tint)
-
-                    if isLimited {
-                        Text("Max \(NetworkFormatting.formatLimit(kbps: activeLimitKBps))")
-                            .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(tint.opacity(0.85))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
+                Text(NetworkFormatting.formatLimit(kbps: activeLimitKBps, unit: unit))
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(isLimited ? .primary : .secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Image(systemName: "chevron.down")
                     .font(.system(size: 7.5, weight: .semibold))
-                    .foregroundStyle(isLimited ? tint.opacity(0.8) : .secondary)
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 7)
-            .padding(.vertical, isLimited ? 3 : 0)
             .frame(minHeight: 26)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(pillFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(isLimited ? tint.opacity(hovering || isOpen ? 0.5 : 0.32) : .clear, lineWidth: 1)
+                    .fill(Color.primary.opacity(isOpen ? 0.11 : hovering ? 0.07 : 0))
             )
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
@@ -477,28 +453,20 @@ struct SpeedLimitSelect: View {
         .background(AnchorCaptureView(view: $anchorView))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .help(isLimited ? "Limited to \(NetworkFormatting.formatLimit(kbps: activeLimitKBps)) — click to change" : "Unlimited — click to set speed limit")
-    }
-
-    private var pillFill: Color {
-        if isLimited {
-            return tint.opacity(isOpen ? 0.22 : hovering ? 0.18 : 0.12)
-        }
-        return Color.primary.opacity(isOpen ? 0.11 : hovering ? 0.07 : 0)
     }
 
     @MainActor
     private func openMenu() {
         guard let anchor = anchorView else { return }
         let menu = NSMenu()
-        let options = Self.presets
-        let current = selectedPresetValue
-        let coordinator = MenuActionCoordinator<Int>(options: options) { picked in
+        let menuOptions = options
+        let current = isLimited ? activeLimitKBps : 0
+        let coordinator = MenuActionCoordinator<Int>(options: menuOptions) { picked in
             onSelectLimit(picked)
         }
         objc_setAssociatedObject(menu, "coordinator", coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
-        for (index, option) in options.enumerated() {
+        for (index, option) in menuOptions.enumerated() {
             let item = NSMenuItem(title: option.title, action: #selector(MenuActionCoordinator<Int>.picked(_:)), keyEquivalent: "")
             item.target = coordinator
             item.tag = index
@@ -530,19 +498,37 @@ struct CopyableField: View {
             Button {
                 copyToPasteboard()
             } label: {
-                HStack(spacing: 5) {
-                    Text(text)
-                        .font(font)
-                        .foregroundStyle(hovering || copied ? .primary : .secondary)
-                        .lineLimit(1)
+                Group {
+                    if alignment == .center {
+                        Text(text)
+                            .font(font)
+                            .foregroundStyle(hovering || copied ? .primary : .secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 16)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(copied ? Color.green : Color.secondary)
+                                    .opacity(hovering || copied ? 1 : 0)
+                                    .padding(.trailing, 3)
+                            }
+                    } else {
+                        HStack(spacing: 5) {
+                            Text(text)
+                                .font(font)
+                                .foregroundStyle(hovering || copied ? .primary : .secondary)
+                                .lineLimit(1)
 
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(copied ? Color.green : Color.secondary)
-                        .opacity(hovering || copied ? 1 : 0)
-                        .frame(width: 12)
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(copied ? Color.green : Color.secondary)
+                                .opacity(hovering || copied ? 1 : 0)
+                                .frame(width: 12)
+                        }
+                        .padding(.horizontal, 7)
+                    }
                 }
-                .padding(.horizontal, 7)
                 .frame(height: 24, alignment: alignment)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -587,39 +573,50 @@ struct AppTextField: View {
     let prompt: String
     @Binding var text: String
     var alignment: TextAlignment = .trailing
+    var suffix: String? = nil
 
     @FocusState private var isFocused: Bool
     @State private var hovering = false
 
-    init(_ prompt: String, text: Binding<String>, alignment: TextAlignment = .trailing) {
+    init(_ prompt: String, text: Binding<String>, alignment: TextAlignment = .trailing, suffix: String? = nil) {
         self.prompt = prompt
         self._text = text
         self.alignment = alignment
+        self.suffix = suffix
     }
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(prompt))
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(alignment)
-            .font(.system(size: 13))
-            .focused($isFocused)
-            .focusEffectDisabled()
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(isFocused ? 0.06 : hovering ? 0.07 : 0))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(isFocused ? 0.36 : 0), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .onTapGesture { isFocused = true }
-            .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .animation(.easeOut(duration: 0.12), value: isFocused)
+        HStack(spacing: 4) {
+            TextField("", text: $text, prompt: Text(prompt))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(alignment)
+                .font(.system(size: 13))
+                .focused($isFocused)
+                .focusEffectDisabled()
+
+            if let suffix {
+                Text(suffix)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(isFocused ? 0.06 : hovering ? 0.07 : 0))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.primary.opacity(isFocused ? 0.36 : 0), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .onTapGesture { isFocused = true }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.12), value: isFocused)
     }
 }
 

@@ -5,6 +5,7 @@ import SwiftUI
 enum SidebarDestination: String, CaseIterable, Identifiable {
     case status = "Status"
     case devices = "Devices"
+    case savedDevices = "Saved Devices"
     case wireless = "Wireless"
     case settings = "Settings"
 
@@ -18,6 +19,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         switch self {
         case .status: "network"
         case .devices: "laptopcomputer.and.iphone"
+        case .savedDevices: "bookmark"
         case .wireless: "wifi"
         case .settings: "gearshape"
         }
@@ -27,6 +29,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         switch self {
         case .status: .green
         case .devices: .blue
+        case .savedDevices: nil
         case .wireless: .orange
         case .settings: nil
         }
@@ -40,6 +43,7 @@ final class NavigationModel {
     private var history: [SidebarDestination] = [.status]
     private var historyIndex: Int = 0
     var deviceSearchText: String = ""
+    var savedDeviceSearchText: String = ""
     var onChange: (() -> Void)?
 
     var canGoBack: Bool { historyIndex > 0 }
@@ -81,7 +85,7 @@ struct SidebarView: View {
                 ForEach(SidebarDestination.primaryRoutes) { route in
                     SidebarRowView(
                         route: route,
-                        isSelected: navModel.selection == route,
+                        isSelected: navModel.selection == route || (route == .devices && navModel.selection == .savedDevices),
                         badgeCount: route == .devices ? store.overview.onlineCount : 0
                     ) {
                         navModel.navigate(to: route)
@@ -202,6 +206,12 @@ struct MainDetailView: View {
                 case .devices:
                     DevicesListView(
                         searchText: $navModel.deviceSearchText,
+                        onSelectDevice: { selectedDevice = $0 },
+                        onOpenSavedDevices: { navModel.navigate(to: .savedDevices) }
+                    )
+                case .savedDevices:
+                    SavedDevicesView(
+                        searchText: $navModel.savedDeviceSearchText,
                         onSelectDevice: { selectedDevice = $0 }
                     )
                 case .wireless:

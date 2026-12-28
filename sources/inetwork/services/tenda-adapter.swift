@@ -325,6 +325,10 @@ actor TendaRouterAdapter: RouterAdapter {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch {
             throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
         }
@@ -365,6 +369,10 @@ actor TendaRouterAdapter: RouterAdapter {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch {
             throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
         }

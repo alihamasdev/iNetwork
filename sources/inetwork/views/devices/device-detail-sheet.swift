@@ -15,14 +15,15 @@ struct DeviceDetailSheet: View {
     @State private var isSaving = false
     @State private var saveError: String?
 
-    private let speedLimitOptions: [(title: String, value: Int)] = [
-        ("Unlimited", 0),
-        ("128 KB/s", 128),
-        ("256 KB/s", 256),
-        ("512 KB/s", 512),
-        ("1 MB/s", 1024),
-        ("2 MB/s", 2048)
-    ]
+    private func limitOptions(for presets: [Int], current: Int) -> [(title: String, value: Int)] {
+        var values = [0] + presets.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps }
+        if current > 0 && current < AppConfig.tendaUnlimitedKBps && !values.contains(current) {
+            values.append(current)
+        }
+        return Array(Set(values)).sorted().map { kbps in
+            (NetworkFormatting.formatLimit(kbps: kbps, unit: store.speedUnit), kbps)
+        }
+    }
 
     init(device: KnownDevice) {
         self.device = device
@@ -30,14 +31,8 @@ struct DeviceDetailSheet: View {
         _category = State(initialValue: device.category)
         _deviceModel = State(initialValue: device.deviceModel)
         _isTrusted = State(initialValue: device.isTrusted)
-        _downloadLimitKBps = State(initialValue: Self.nearestPreset(for: device.savedDownloadLimitKBps))
-        _uploadLimitKBps = State(initialValue: Self.nearestPreset(for: device.savedUploadLimitKBps))
-    }
-
-    private static func nearestPreset(for kbps: Int) -> Int {
-        if kbps <= 0 { return 0 }
-        let presets = [128, 256, 512, 1024, 2048]
-        return presets.min(by: { abs($0 - kbps) < abs($1 - kbps) }) ?? 0
+        _downloadLimitKBps = State(initialValue: device.savedDownloadLimitKBps >= AppConfig.tendaUnlimitedKBps ? 0 : max(0, device.savedDownloadLimitKBps))
+        _uploadLimitKBps = State(initialValue: device.savedUploadLimitKBps >= AppConfig.tendaUnlimitedKBps ? 0 : max(0, device.savedUploadLimitKBps))
     }
 
     private var live: LiveDevice? {
@@ -100,10 +95,18 @@ struct DeviceDetailSheet: View {
 
                 Section("Bandwidth Control") {
                     SettingsRow("Download Speed Limit") {
-                        DropSelect("Download Speed Limit", options: speedLimitOptions, selection: $downloadLimitKBps)
+                        DropSelect(
+                            "Download Speed Limit",
+                            options: limitOptions(for: store.downloadLimitPresetsKBps, current: downloadLimitKBps),
+                            selection: $downloadLimitKBps
+                        )
                     }
                     SettingsRow("Upload Speed Limit") {
-                        DropSelect("Upload Speed Limit", options: speedLimitOptions, selection: $uploadLimitKBps)
+                        DropSelect(
+                            "Upload Speed Limit",
+                            options: limitOptions(for: store.uploadLimitPresetsKBps, current: uploadLimitKBps),
+                            selection: $uploadLimitKBps
+                        )
                     }
                 }
 
