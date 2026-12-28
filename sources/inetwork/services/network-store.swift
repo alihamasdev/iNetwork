@@ -44,6 +44,7 @@ final class NetworkStore {
         didSet {
             UserDefaults.standard.set(pollingInterval, forKey: "livePollingInterval")
             startPolling()
+            syncDeviceUsageMonitor()
         }
     }
 
@@ -143,6 +144,7 @@ final class NetworkStore {
     private(set) var statusBanner: String?
     private(set) var compatibility: RouterCompatibility = .supportedTenda
     private(set) var isCheckingCompatibility: Bool = false
+    let deviceUsageMonitor = DeviceUsageMonitor()
 
     private var modelContext: ModelContext?
     private var tendaAdapter: TendaRouterAdapter
@@ -404,10 +406,19 @@ final class NetworkStore {
         guard isWindowOpen != open else { return }
         isWindowOpen = open
         startPolling()
+        syncDeviceUsageMonitor()
     }
 
     private func isDevicesRoute(_ destination: SidebarDestination) -> Bool {
         destination == .devices || destination == .savedDevices
+    }
+
+    private func syncDeviceUsageMonitor() {
+        if isWindowOpen && activeDestination == .currentUsage {
+            deviceUsageMonitor.start(intervalSeconds: 1)
+        } else {
+            deviceUsageMonitor.stop()
+        }
     }
 
     func setActiveDestination(_ destination: SidebarDestination) {
@@ -415,6 +426,7 @@ final class NetworkStore {
         let wasDevices = isDevicesRoute(activeDestination)
         let isDevices = isDevicesRoute(destination)
         activeDestination = destination
+        syncDeviceUsageMonitor()
         // Only switch QoS polling rate when entering or leaving Devices routes;
         // Status polling continues uninterrupted across all pages.
         if wasDevices != isDevices {

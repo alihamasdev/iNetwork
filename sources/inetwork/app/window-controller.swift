@@ -133,6 +133,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private var currentSearchText: String {
         get {
             switch navModel.selection {
+            case .currentUsage: navModel.currentUsageSearchText
             case .savedDevices: navModel.savedDeviceSearchText
             case .staticIP: navModel.staticIPSearchText
             case .portForwarding: navModel.portForwardingSearchText
@@ -141,11 +142,21 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         }
         set {
             switch navModel.selection {
+            case .currentUsage: navModel.currentUsageSearchText = newValue
             case .savedDevices: navModel.savedDeviceSearchText = newValue
             case .staticIP: navModel.staticIPSearchText = newValue
             case .portForwarding: navModel.portForwardingSearchText = newValue
             default: navModel.deviceSearchText = newValue
             }
+        }
+    }
+
+    private var currentSearchPlaceholder: String {
+        switch navModel.selection {
+        case .currentUsage: "Search apps"
+        case .staticIP: "Search reservations"
+        case .portForwarding: "Search rules"
+        default: "Search devices"
         }
     }
 
@@ -159,7 +170,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         guard let toolbar = window?.toolbar else { return }
 
-        let showSearchControls = (route == .devices || route == .savedDevices || route == .staticIP || route == .portForwarding)
+        let showSearchControls = (route == .devices || route == .currentUsage || route == .savedDevices || route == .staticIP || route == .portForwarding)
         let showSavedDevices = (route == .devices)
         let showRefresh = (route == .status)
         let showAddStaticIP = (route == .staticIP) && (store.staticIPReservations.count < NetworkStore.maxStaticIPReservations)
@@ -198,6 +209,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         if showSearchField {
             searchToolbarItem?.searchField.stringValue = currentSearchText
+            searchToolbarItem?.searchField.placeholderString = currentSearchPlaceholder
         }
     }
 
@@ -278,7 +290,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         if id == searchFieldID {
             let field = NSSearchField()
-            field.placeholderString = "Search devices"
+            field.placeholderString = currentSearchPlaceholder
             field.focusRingType = .none
             field.font = .systemFont(ofSize: 13)
             field.sendsSearchStringImmediately = true

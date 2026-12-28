@@ -5,6 +5,7 @@ import SwiftUI
 enum SidebarDestination: String, CaseIterable, Identifiable {
     case status = "Status"
     case devices = "Devices"
+    case currentUsage = "Current Usage"
     case savedDevices = "Saved Devices"
     case staticIP = "Static IP"
     case portForwarding = "Port Forwarding"
@@ -14,13 +15,14 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     static var primaryRoutes: [SidebarDestination] {
-        [.status, .devices, .staticIP, .portForwarding, .wireless]
+        [.status, .devices, .currentUsage, .staticIP, .portForwarding, .wireless]
     }
 
     var symbolName: String {
         switch self {
         case .status: "network"
         case .devices: "laptopcomputer.and.iphone"
+        case .currentUsage: "chart.bar.fill"
         case .savedDevices: "bookmark"
         case .staticIP: "pin.fill"
         case .portForwarding: "arrow.left.arrow.right"
@@ -33,6 +35,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         switch self {
         case .status: .green
         case .devices: .blue
+        case .currentUsage: .purple
         case .savedDevices: nil
         case .staticIP: .indigo
         case .portForwarding: .teal
@@ -49,6 +52,7 @@ final class NavigationModel {
     private var history: [SidebarDestination] = [.status]
     private var historyIndex: Int = 0
     var deviceSearchText: String = ""
+    var currentUsageSearchText: String = ""
     var savedDeviceSearchText: String = ""
     var staticIPSearchText: String = ""
     var portForwardingSearchText: String = ""
@@ -199,7 +203,7 @@ struct MainDetailView: View {
 
     var body: some View {
         Group {
-            if navModel.selection != .settings && store.compatibility != .supportedTenda {
+            if navModel.selection != .settings && navModel.selection != .currentUsage && store.compatibility != .supportedTenda {
                 UnsupportedRouterView(
                     compatibility: store.compatibility,
                     isChecking: store.isCheckingCompatibility
@@ -217,6 +221,10 @@ struct MainDetailView: View {
                     DevicesListView(
                         searchText: $navModel.deviceSearchText,
                         onSelectDevice: { selectedDevice = $0 }
+                    )
+                case .currentUsage:
+                    DeviceUsageView(
+                        searchText: $navModel.currentUsageSearchText
                     )
                 case .savedDevices:
                     SavedDevicesView(

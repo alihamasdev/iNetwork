@@ -144,4 +144,17 @@ enum NetworkFormatting {
             return "\(minutes)m"
         }
     }
+
+    static func formatBytes(_ bytes: UInt64) -> String {
+        let value = Double(bytes)
+        if value >= 1_073_741_824 {
+            return String(format: "%.2f GB", value / 1_073_741_824.0)
+        } else if value >= 1_048_576 {
+            return String(format: "%.1f MB", value / 1_048_576.0)
+        } else if value >= 1024 {
+            return String(format: "%.1f KB", value / 1024.0)
+        } else {
+            return "\(bytes) B"
+        }
+    }
 }
