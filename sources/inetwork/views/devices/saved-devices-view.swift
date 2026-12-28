@@ -1,6 +1,14 @@
 import SwiftData
 import SwiftUI
 
+private enum SavedDeviceSortColumn: String {
+    case device
+    case ipAddress
+    case macAddress
+    case downloadLimit
+    case uploadLimit
+}
+
 struct SavedDevicesView: View {
     @Environment(NetworkStore.self) private var store
     @Query(sort: \KnownDevice.lastSeenAt, order: .reverse) private var knownDevices: [KnownDevice]
@@ -9,6 +17,16 @@ struct SavedDevicesView: View {
     let onSelectDevice: (KnownDevice) -> Void
 
     @State private var devicePendingDelete: KnownDevice?
+    @AppStorage("savedDeviceSortColumn") private var sortColumnRaw: String = SavedDeviceSortColumn.ipAddress.rawValue
+    @AppStorage("savedDeviceSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
+
+    private var sortColumn: SavedDeviceSortColumn {
+        SavedDeviceSortColumn(rawValue: sortColumnRaw) ?? .ipAddress
+    }
+
+    private var sortDirection: SortDirection {
+        SortDirection(rawValue: sortDirectionRaw) ?? .ascending
+    }
 
     private var savedDevices: [MergedDevice] {
         let merged = store.mergedDevices(from: knownDevices)
@@ -21,15 +39,48 @@ struct SavedDevicesView: View {
                 item.displayName.lowercased().contains(q)
                     || item.known.deviceModel.lowercased().contains(q)
                     || (item.isOnline && item.ipAddress.lowercased().contains(q))
+                    || (store.staticIPByMAC[item.macAddress]?.ipAddress.lowercased().contains(q) ?? false)
                     || item.macAddress.lowercased().contains(q)
                     || (item.known.vendorName?.lowercased().contains(q) ?? false)
             }
         }
+        let asc = (sortDirection == .ascending)
         return filtered.sorted { lhs, rhs in
-            if lhs.isOnline != rhs.isOnline { return lhs.isOnline }
-            if lhs.isBlocked != rhs.isBlocked { return !lhs.isBlocked }
+            let order: ComparisonResult
+            switch sortColumn {
+            case .device:
+                order = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+            case .ipAddress:
+                let ip0 = displayedIP(for: lhs)
+                let ip1 = displayedIP(for: rhs)
+                order = ip0.localizedStandardCompare(ip1)
+            case .macAddress:
+                order = lhs.macAddress.localizedCaseInsensitiveCompare(rhs.macAddress)
+            case .downloadLimit:
+                let v0 = effectiveLimitSortValue(lhs.activeDownloadLimitKBps)
+                let v1 = effectiveLimitSortValue(rhs.activeDownloadLimitKBps)
+                order = v0 == v1 ? .orderedSame : (v0 < v1 ? .orderedAscending : .orderedDescending)
+            case .uploadLimit:
+                let v0 = effectiveLimitSortValue(lhs.activeUploadLimitKBps)
+                let v1 = effectiveLimitSortValue(rhs.activeUploadLimitKBps)
+                order = v0 == v1 ? .orderedSame : (v0 < v1 ? .orderedAscending : .orderedDescending)
+            }
+
+            if order != .orderedSame {
+                return asc ? (order == .orderedAscending) : (order == .orderedDescending)
+            }
             return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
         }
+    }
+
+    private func displayedIP(for device: MergedDevice) -> String {
+        if device.isOnline && !device.ipAddress.isEmpty { return device.ipAddress }
+        if let res = store.staticIPByMAC[device.macAddress] { return res.ipAddress }
+        return "999.999.999.999"
+    }
+
+    private func effectiveLimitSortValue(_ kbps: Int) -> Int {
+        (kbps <= 0 || kbps >= AppConfig.tendaUnlimitedKBps) ? Int.max : kbps
     }
 
     var body: some View {
@@ -58,6 +109,7 @@ struct SavedDevicesView: View {
                         CardRow(verticalPadding: 8) {
                             SavedDeviceRowView(
                                 device: device,
+                                staticReservation: store.staticIPByMAC[device.macAddress],
                                 speedUnit: store.speedUnit,
                                 downloadPresetsKBps: store.downloadLimitPresetsKBps,
                                 uploadPresetsKBps: store.uploadLimitPresetsKBps,
@@ -102,31 +154,70 @@ struct SavedDevicesView: View {
 
     private var savedTableHeader: some View {
         HStack(spacing: 8) {
-            Text("Device")
-                .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
+            SortableColumnHeader(
+                title: "Device",
+                column: SavedDeviceSortColumn.device,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .leading,
+                onSelect: applySort
+            )
+            .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
 
-            Text("IP Address")
-                .frame(width: 126, alignment: .center)
+            SortableColumnHeader(
+                title: "IP Address",
+                column: SavedDeviceSortColumn.ipAddress,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 126, alignment: .center)
 
-            Text("MAC Address")
-                .frame(width: 154, alignment: .center)
+            SortableColumnHeader(
+                title: "MAC Address",
+                column: SavedDeviceSortColumn.macAddress,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 154, alignment: .center)
 
-            Text("Download Limit")
-                .frame(width: 92, alignment: .center)
+            SortableColumnHeader(
+                title: "Download Limit",
+                column: SavedDeviceSortColumn.downloadLimit,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 92, alignment: .center)
 
-            Text("Upload Limit")
-                .frame(width: 92, alignment: .center)
+            SortableColumnHeader(
+                title: "Upload Limit",
+                column: SavedDeviceSortColumn.uploadLimit,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 92, alignment: .center)
 
             Color.clear
                 .frame(width: 26, height: 1)
         }
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.secondary)
+    }
+
+    private func applySort(_ column: SavedDeviceSortColumn, _ direction: SortDirection) {
+        sortColumnRaw = column.rawValue
+        sortDirectionRaw = direction.rawValue
     }
 }
 
 private struct SavedDeviceRowView: View {
     let device: MergedDevice
+    let staticReservation: StaticIPReservation?
     let speedUnit: SpeedUnit
     let downloadPresetsKBps: [Int]
     let uploadPresetsKBps: [Int]
@@ -150,10 +241,12 @@ private struct SavedDeviceRowView: View {
                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                             )
 
-                        Circle()
-                            .fill(statusColor)
-                            .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                        if let dotColor = statusColor {
+                            Circle()
+                                .fill(dotColor)
+                                .frame(width: 8, height: 8)
+                                .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                        }
                     }
                     .help(device.isThisMac ? "This Mac" : "")
 
@@ -186,13 +279,12 @@ private struct SavedDeviceRowView: View {
             .buttonStyle(.plain)
             .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
 
-            // Cell 2: Current IP Address (only if connected)
+            // Cell 2: Current IP Address (with Static IP pin or pending indicator)
             let displayIP = device.isOnline && !device.ipAddress.isEmpty ? device.ipAddress : "—"
-            CopyableField(
-                text: displayIP,
-                isCopyable: displayIP != "—",
-                font: .system(size: 12).monospacedDigit(),
-                alignment: .center
+            DeviceIPAddressCell(
+                liveIP: displayIP,
+                isOnline: device.isOnline,
+                staticReservation: staticReservation
             )
             .frame(width: 126, alignment: .center)
 
@@ -242,13 +334,14 @@ private struct SavedDeviceRowView: View {
 
     private var iconColor: Color {
         if device.isBlocked { return .red }
+        if device.isThisMac { return .blue }
         if device.isOnline { return .primary }
         return .secondary
     }
 
-    private var statusColor: Color {
+    private var statusColor: Color? {
         if device.isBlocked { return .red }
         if device.isOnline { return .green }
-        return .gray
+        return nil
     }
 }

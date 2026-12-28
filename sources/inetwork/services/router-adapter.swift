@@ -31,6 +31,8 @@ protocol RouterAdapter: Sendable {
     func fetchWifiSettings() async throws -> WifiSettings
     func updateWifiSettings(_ settings: WifiSettings) async throws
     func fetchLanWanSettings() async throws -> LanWanSettings
+    func fetchStaticIPs() async throws -> StaticIPSnapshot
+    func updateStaticIPs(_ reservations: [StaticIPReservation]) async throws
     func fetchHasLoginPassword() async throws -> Bool
     func rebootRouter() async throws
 }

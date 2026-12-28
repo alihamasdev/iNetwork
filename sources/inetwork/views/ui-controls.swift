@@ -481,6 +481,97 @@ struct BandwidthLimitSelect: View {
     }
 }
 
+// MARK: - Reusable Sortable Table Column Header (Single-Click)
+
+enum SortDirection: String, CaseIterable, Sendable {
+    case ascending = "Ascending Order"
+    case descending = "Descending Order"
+
+    var chevronSymbol: String {
+        switch self {
+        case .ascending: "chevron.up"
+        case .descending: "chevron.down"
+        }
+    }
+}
+
+struct SortableColumnHeader<Column: Hashable>: View {
+    let title: String
+    let column: Column
+    let activeColumn: Column
+    let direction: SortDirection
+    var alignment: Alignment = .center
+    let onSelect: (Column, SortDirection) -> Void
+
+    @State private var anchorView: NSView?
+    @State private var hovering = false
+    @State private var isOpen = false
+
+    private var isActive: Bool {
+        activeColumn == column
+    }
+
+    var body: some View {
+        Button {
+            openSortMenu()
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                    .lineLimit(1)
+
+                if isActive {
+                    Image(systemName: direction.chevronSymbol)
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(isOpen ? 0.10 : hovering ? 0.06 : 0))
+            )
+            .background(AnchorCaptureView(view: $anchorView))
+            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: alignment)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help("Click to sort by \(title)")
+    }
+
+    @MainActor
+    private func openSortMenu() {
+        guard let anchor = anchorView else { return }
+        let menu = NSMenu()
+        let options: [SelectOption<SortDirection>] = [
+            SelectOption("Ascending Order", value: .ascending),
+            SelectOption("Descending Order", value: .descending)
+        ]
+        let coordinator = MenuActionCoordinator<SortDirection>(options: options) { picked in
+            onSelect(column, picked)
+        }
+        objc_setAssociatedObject(menu, "coordinator", coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+
+        for (index, option) in options.enumerated() {
+            let item = NSMenuItem(title: option.title, action: #selector(MenuActionCoordinator<SortDirection>.picked(_:)), keyEquivalent: "")
+            item.target = coordinator
+            item.tag = index
+            item.state = (isActive && direction == option.value) ? .on : .off
+            menu.addItem(item)
+        }
+
+        isOpen = true
+        let originY: CGFloat = anchor.isFlipped ? (anchor.bounds.height + 4) : -4
+        let origin = NSPoint(x: 0, y: originY)
+        menu.popUp(positioning: nil, at: origin, in: anchor)
+        isOpen = false
+    }
+}
+
 // MARK: - CopyableField (Hover Pill + Copy Icon)
 
 struct CopyableField: View {
@@ -488,6 +579,9 @@ struct CopyableField: View {
     var isCopyable: Bool = true
     var font: Font = .system(size: 12).monospacedDigit()
     var alignment: Alignment = .leading
+    var leadingSymbol: String? = nil
+    var leadingSymbolColor: Color = .secondary
+    var customHelp: String? = nil
 
     @State private var hovering = false
     @State private var copied = false
@@ -505,7 +599,15 @@ struct CopyableField: View {
                             .foregroundStyle(hovering || copied ? .primary : .secondary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 17)
+                            .overlay(alignment: .leading) {
+                                if let leadingSymbol {
+                                    Image(systemName: leadingSymbol)
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(leadingSymbolColor)
+                                        .padding(.leading, 4)
+                                }
+                            }
                             .overlay(alignment: .trailing) {
                                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                                     .font(.system(size: 10, weight: .medium))
@@ -515,6 +617,12 @@ struct CopyableField: View {
                             }
                     } else {
                         HStack(spacing: 5) {
+                            if let leadingSymbol {
+                                Image(systemName: leadingSymbol)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(leadingSymbolColor)
+                            }
+
                             Text(text)
                                 .font(font)
                                 .foregroundStyle(hovering || copied ? .primary : .secondary)
@@ -540,7 +648,7 @@ struct CopyableField: View {
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hovering)
             .animation(.easeOut(duration: 0.12), value: copied)
-            .help(copied ? "Copied" : "Click to copy")
+            .help(copied ? "Copied" : (customHelp ?? "Click to copy"))
             .onDisappear { resetTask?.cancel() }
         } else {
             Text(text)

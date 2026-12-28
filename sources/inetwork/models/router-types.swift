@@ -130,6 +130,68 @@ struct LanWanSettings: Sendable, Equatable {
     var wanMTU: String
 }
 
+struct StaticIPReservation: Identifiable, Sendable, Equatable {
+    var id: String { macAddress }
+    let ipAddress: String
+    let macAddress: String
+    let remark: String
+
+    var lastOctet: Int? {
+        guard let last = ipAddress.split(separator: ".").last else { return nil }
+        return Int(last)
+    }
+}
+
+struct DhcpPoolConfig: Sendable, Equatable {
+    let lanIP: String
+    let prefix: String
+    let startHost: Int
+    let endHost: Int
+
+    static let defaultTenda = DhcpPoolConfig(
+        lanIP: "192.168.0.1",
+        prefix: "192.168.0.",
+        startHost: 100,
+        endHost: 200
+    )
+
+    static func parse(lanIP: String, startIP: String, endIP: String) -> DhcpPoolConfig {
+        let lanParts = lanIP.split(separator: ".")
+        let startParts = startIP.split(separator: ".")
+        let endParts = endIP.split(separator: ".")
+
+        let prefix: String
+        if lanParts.count == 4 {
+            prefix = "\(lanParts[0]).\(lanParts[1]).\(lanParts[2])."
+        } else if startParts.count == 4 {
+            prefix = "\(startParts[0]).\(startParts[1]).\(startParts[2])."
+        } else {
+            prefix = "192.168.0."
+        }
+
+        let startHost = startParts.count == 4 ? (Int(startParts[3]) ?? 100) : 100
+        let endHost = endParts.count == 4 ? (Int(endParts[3]) ?? 200) : 200
+        let normalizedStart = min(max(startHost, 1), 254)
+        let normalizedEnd = min(max(endHost, normalizedStart), 254)
+
+        return DhcpPoolConfig(
+            lanIP: lanIP.isEmpty ? "\(prefix)1" : lanIP,
+            prefix: prefix,
+            startHost: normalizedStart,
+            endHost: normalizedEnd
+        )
+    }
+
+    func fullIP(forHost hostOctet: Int) -> String {
+        "\(prefix)\(hostOctet)"
+    }
+}
+
+struct StaticIPSnapshot: Sendable, Equatable {
+    let reservations: [StaticIPReservation]
+    let dhcpPool: DhcpPoolConfig
+}
+
 enum RouterError: LocalizedError, Sendable {
     case invalidHost(String)
     case unreachable(host: String, underlying: String)

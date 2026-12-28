@@ -32,14 +32,6 @@ struct MergedDevice: Identifiable {
     var isThisMac: Bool { live?.isThisMac ?? false }
 }
 
-enum DeviceSortMode: String, CaseIterable, Identifiable, Sendable {
-    case ipAddress = "IP Address"
-    case downloadSpeed = "Download Speed"
-    case uploadSpeed = "Upload Speed"
-
-    var id: String { rawValue }
-}
-
 @Observable
 @MainActor
 final class NetworkStore {
@@ -74,17 +66,6 @@ final class NetworkStore {
             UserDefaults.standard.set(notifyOnUnknownDevice, forKey: "notifyOnUnknownDevice")
             syncBackgroundAgent()
             startQosPolling()
-        }
-    }
-    var deviceSortMode: DeviceSortMode = {
-        if let raw = UserDefaults.standard.string(forKey: "deviceSortMode"),
-           let parsed = DeviceSortMode(rawValue: raw) {
-            return parsed
-        }
-        return .ipAddress
-    }() {
-        didSet {
-            UserDefaults.standard.set(deviceSortMode.rawValue, forKey: "deviceSortMode")
         }
     }
 
@@ -138,6 +119,7 @@ final class NetworkStore {
     }
 
     var onAppearanceChange: ((AppAppearance) -> Void)?
+    var onStaticIPCountChange: (() -> Void)?
 
     private(set) var isWindowOpen: Bool = true
     private(set) var activeDestination: SidebarDestination = .status
@@ -145,11 +127,15 @@ final class NetworkStore {
 
     private(set) var overview: RouterOverview = .empty
     private(set) var liveDevicesByMAC: [String: LiveDevice] = [:]
+    private(set) var staticIPReservations: [StaticIPReservation] = []
+    private(set) var staticIPByMAC: [String: StaticIPReservation] = [:]
+    private(set) var dhcpPool: DhcpPoolConfig = .defaultTenda
     private(set) var liveSpeedHistory: [LiveSpeedPoint] = []
     private(set) var lastUpdatedAt: Date?
     private(set) var isRefreshingStatus: Bool = false
     private(set) var isRefreshingQos: Bool = false
-    var isRefreshing: Bool { isRefreshingStatus || isRefreshingQos }
+    private(set) var isRefreshingStaticIPs: Bool = false
+    var isRefreshing: Bool { isRefreshingStatus || isRefreshingQos || isRefreshingStaticIPs }
     private(set) var connectionError: String?
     private(set) var statusBanner: String?
     private(set) var compatibility: RouterCompatibility = .supportedTenda
@@ -164,6 +150,7 @@ final class NetworkStore {
     private var previousOnlineMACs: Set<String> = []
     private var hasCompletedInitialPoll = false
     private var hasVerifiedLoginPasswordState = false
+    private var hasLoadedInitialStaticIPs = false
     private var wasDisconnected = false
     private var lastAutoRestoreAttempt: [String: Date] = [:]
     private var currentGatewayMAC: String?
@@ -276,8 +263,11 @@ final class NetworkStore {
         currentGatewayMAC = detectedMAC
         hasCompletedInitialPoll = false
         hasVerifiedLoginPasswordState = false
+        hasLoadedInitialStaticIPs = false
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
+        staticIPReservations.removeAll()
+        staticIPByMAC.removeAll()
         liveSpeedHistory.removeAll()
         overview = .empty
         connectionError = nil
@@ -379,8 +369,11 @@ final class NetworkStore {
 
         requiresAdminPasswordPrompt = false
         hasCompletedInitialPoll = false
+        hasLoadedInitialStaticIPs = false
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
+        staticIPReservations.removeAll()
+        staticIPByMAC.removeAll()
         liveSpeedHistory.removeAll()
 
         Task {
@@ -415,6 +408,16 @@ final class NetworkStore {
         // Status polling continues uninterrupted across all pages.
         if wasDevices != isDevices {
             startQosPolling()
+        }
+        if compatibility == .supportedTenda {
+            if destination == .staticIP {
+                Task {
+                    await refreshStaticIPsNow()
+                    await refreshQosNow()
+                }
+            } else if destination == .devices || destination == .savedDevices {
+                Task { await refreshStaticIPsNow() }
+            }
         }
     }
 
@@ -482,8 +485,39 @@ final class NetworkStore {
 
     func refreshNow() async {
         await refreshStatusNow()
-        if isDevicesRoute(activeDestination) {
+        if isDevicesRoute(activeDestination) || activeDestination == .staticIP {
             await refreshQosNow()
+        }
+        if activeDestination == .staticIP || isDevicesRoute(activeDestination) || !hasLoadedInitialStaticIPs {
+            await refreshStaticIPsNow()
+        }
+    }
+
+    func refreshStaticIPsNow() async {
+        syncDetectedGatewayIfAuto()
+        guard compatibility == .supportedTenda else { return }
+        guard !isRefreshingStaticIPs else { return }
+        isRefreshingStaticIPs = true
+        defer { isRefreshingStaticIPs = false }
+
+        do {
+            let snapshot = try await activeAdapter.fetchStaticIPs()
+            applyStaticIPSnapshot(snapshot)
+        } catch {
+            if !(error is CancellationError) {
+                if let urlError = error as? URLError, urlError.code == .cancelled { return }
+            }
+        }
+    }
+
+    private func applyStaticIPSnapshot(_ snapshot: StaticIPSnapshot) {
+        let previousCount = staticIPReservations.count
+        dhcpPool = snapshot.dhcpPool
+        staticIPReservations = snapshot.reservations
+        staticIPByMAC = Dictionary(uniqueKeysWithValues: snapshot.reservations.map { ($0.macAddress, $0) })
+        hasLoadedInitialStaticIPs = true
+        if previousCount != snapshot.reservations.count {
+            onStaticIPCountChange?()
         }
     }
 
@@ -542,6 +576,10 @@ final class NetworkStore {
         if !hasVerifiedLoginPasswordState {
             hasVerifiedLoginPasswordState = true
             Task { await clearStaleKeychainPasswordIfRemoved() }
+        }
+
+        if !hasLoadedInitialStaticIPs {
+            Task { await refreshStaticIPsNow() }
         }
     }
 
@@ -889,6 +927,14 @@ final class NetworkStore {
                 deviceName: device.displayName,
                 message: "Renamed “\(previousName)” → “\(device.displayName)”."
             )
+            // Keep the Tenda Static IP remark in sync with the device's name.
+            if let existingReservation = staticIPByMAC[device.macAddress] {
+                try? await setStaticIP(
+                    macAddress: device.macAddress,
+                    ipAddress: existingReservation.ipAddress,
+                    remark: device.displayName
+                )
+            }
         }
         if limitChanged {
             recordEvent(
@@ -959,6 +1005,107 @@ final class NetworkStore {
         try await activeAdapter.rebootRouter()
         recordEvent(type: .routerRebooted, message: "Triggered router reboot at \(routerHost).")
         flashBanner("Router reboot command sent. Reconnecting automatically…")
+    }
+
+    // MARK: - Static IP Reservations (Two-Way Sync with Tenda Web)
+
+    static let maxStaticIPReservations = 20
+
+    func staticIPReservation(forMAC mac: String) -> StaticIPReservation? {
+        staticIPByMAC[NetworkFormatting.normalizeMAC(mac)]
+    }
+
+    func reservationUsingIP(_ ip: String, excludingMAC mac: String) -> StaticIPReservation? {
+        let normalizedMAC = NetworkFormatting.normalizeMAC(mac)
+        return staticIPReservations.first { $0.ipAddress == ip && $0.macAddress != normalizedMAC }
+    }
+
+    func onlineDeviceUsingIP(_ ip: String, excludingMAC mac: String) -> LiveDevice? {
+        let normalizedMAC = NetworkFormatting.normalizeMAC(mac)
+        return liveDevicesByMAC.values.first { !$0.isBlocked && $0.ipAddress == ip && $0.macAddress != normalizedMAC }
+    }
+
+    func suggestedHostOctet(forMAC mac: String, liveIP: String?) -> Int {
+        let normalizedMAC = NetworkFormatting.normalizeMAC(mac)
+        if let existing = staticIPByMAC[normalizedMAC]?.lastOctet {
+            return existing
+        }
+        if let liveIP,
+           liveIP.hasPrefix(dhcpPool.prefix),
+           let octetStr = liveIP.split(separator: ".").last,
+           let octet = Int(octetStr),
+           octet >= dhcpPool.startHost && octet <= dhcpPool.endHost,
+           reservationUsingIP(liveIP, excludingMAC: normalizedMAC) == nil {
+            return octet
+        }
+        let reservedIPs = Set(staticIPReservations.filter { $0.macAddress != normalizedMAC }.map(\.ipAddress))
+        let onlineIPs = Set(liveDevicesByMAC.values.filter { !$0.isBlocked && $0.macAddress != normalizedMAC }.map(\.ipAddress))
+        for candidate in dhcpPool.startHost...dhcpPool.endHost {
+            let full = dhcpPool.fullIP(forHost: candidate)
+            if !reservedIPs.contains(full) && !onlineIPs.contains(full) {
+                return candidate
+            }
+        }
+        for candidate in dhcpPool.startHost...dhcpPool.endHost {
+            let full = dhcpPool.fullIP(forHost: candidate)
+            if !reservedIPs.contains(full) {
+                return candidate
+            }
+        }
+        return dhcpPool.startHost
+    }
+
+    func setStaticIP(macAddress: String, ipAddress: String, remark: String) async throws {
+        let normalizedMAC = NetworkFormatting.normalizeMAC(macAddress)
+        let trimmedIP = ipAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRemark = remark.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Always fetch the latest list from Tenda first so changes made in Tenda Web are preserved.
+        let latest = try await activeAdapter.fetchStaticIPs()
+        applyStaticIPSnapshot(latest)
+
+        let pool = latest.dhcpPool
+        guard trimmedIP.hasPrefix(pool.prefix),
+              let hostStr = trimmedIP.split(separator: ".").last,
+              let hostOctet = Int(hostStr),
+              hostOctet >= pool.startHost && hostOctet <= pool.endHost else {
+            throw RouterError.saveFailed(
+                action: "save static IP",
+                reason: "IP must be between \(pool.fullIP(forHost: pool.startHost)) and \(pool.fullIP(forHost: pool.endHost))"
+            )
+        }
+        guard trimmedIP != pool.lanIP else {
+            throw RouterError.saveFailed(action: "save static IP", reason: "IP cannot be the router's own address (\(pool.lanIP))")
+        }
+
+        if let conflicting = latest.reservations.first(where: { $0.ipAddress == trimmedIP && $0.macAddress != normalizedMAC }) {
+            let owner = conflicting.remark.isEmpty ? conflicting.macAddress : conflicting.remark
+            throw RouterError.saveFailed(action: "save static IP", reason: "\(trimmedIP) is already reserved for \(owner)")
+        }
+
+        var nextList = latest.reservations
+        let newEntry = StaticIPReservation(ipAddress: trimmedIP, macAddress: normalizedMAC, remark: trimmedRemark)
+        if let idx = nextList.firstIndex(where: { $0.macAddress == normalizedMAC }) {
+            nextList[idx] = newEntry
+        } else {
+            guard nextList.count < Self.maxStaticIPReservations else {
+                throw RouterError.saveFailed(action: "save static IP", reason: "Tenda supports at most \(Self.maxStaticIPReservations) static IP entries")
+            }
+            nextList.append(newEntry)
+        }
+
+        try await activeAdapter.updateStaticIPs(nextList)
+        let refreshed = try await activeAdapter.fetchStaticIPs()
+        applyStaticIPSnapshot(refreshed)
+    }
+
+    func removeStaticIP(macAddress: String) async throws {
+        let normalizedMAC = NetworkFormatting.normalizeMAC(macAddress)
+        let latest = try await activeAdapter.fetchStaticIPs()
+        let nextList = latest.reservations.filter { $0.macAddress != normalizedMAC }
+        try await activeAdapter.updateStaticIPs(nextList)
+        let refreshed = try await activeAdapter.fetchStaticIPs()
+        applyStaticIPSnapshot(refreshed)
     }
 
     func mergedDevices(from knownDevices: [KnownDevice]) -> [MergedDevice] {

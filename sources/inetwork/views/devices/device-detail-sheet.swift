@@ -1,8 +1,10 @@
+import SwiftData
 import SwiftUI
 
 struct DeviceDetailSheet: View {
     @Environment(NetworkStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Query private var knownDevices: [KnownDevice]
 
     let device: KnownDevice
 
@@ -12,6 +14,9 @@ struct DeviceDetailSheet: View {
     @State private var isTrusted: Bool
     @State private var downloadLimitKBps: Int
     @State private var uploadLimitKBps: Int
+    @State private var reserveStaticIP: Bool = false
+    @State private var staticOctetText: String = ""
+    @State private var hasInitializedStaticIP = false
     @State private var isSaving = false
     @State private var saveError: String?
 
@@ -48,6 +53,66 @@ struct DeviceDetailSheet: View {
             return liveIP
         }
         return device.lastIPAddress.isEmpty ? "Offline" : device.lastIPAddress
+    }
+
+    private var existingReservation: StaticIPReservation? {
+        store.staticIPReservation(forMAC: device.macAddress)
+    }
+
+    private var candidateStaticIP: String? {
+        guard reserveStaticIP,
+              let octet = Int(staticOctetText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return nil
+        }
+        return store.dhcpPool.fullIP(forHost: octet)
+    }
+
+    private var staticIPValidationError: String? {
+        guard reserveStaticIP else { return nil }
+        let trimmed = staticOctetText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let octet = Int(trimmed) else {
+            return "Enter a number between \(store.dhcpPool.startHost) and \(store.dhcpPool.endHost)."
+        }
+        if octet < store.dhcpPool.startHost || octet > store.dhcpPool.endHost {
+            return "Static IP must be between \(store.dhcpPool.startHost) and \(store.dhcpPool.endHost)."
+        }
+        let fullIP = store.dhcpPool.fullIP(forHost: octet)
+        if fullIP == store.dhcpPool.lanIP {
+            return "Cannot use the router's own IP (\(store.dhcpPool.lanIP))."
+        }
+        if let existing = store.reservationUsingIP(fullIP, excludingMAC: device.macAddress) {
+            let owner = knownDevices.first(where: { $0.macAddress == existing.macAddress })?.displayName
+                ?? (existing.remark.isEmpty ? existing.macAddress : existing.remark)
+            return "\(fullIP) is already reserved for \(owner)."
+        }
+        if existingReservation == nil && store.staticIPReservations.count >= NetworkStore.maxStaticIPReservations {
+            return "Tenda supports at most \(NetworkStore.maxStaticIPReservations) static IP reservations."
+        }
+        return nil
+    }
+
+    private var staticIPConflictWarning: String? {
+        guard reserveStaticIP,
+              staticIPValidationError == nil,
+              let fullIP = candidateStaticIP,
+              let liveConflict = store.onlineDeviceUsingIP(fullIP, excludingMAC: device.macAddress) else {
+            return nil
+        }
+        let owner = knownDevices.first(where: { $0.macAddress == liveConflict.macAddress })?.displayName
+            ?? (liveConflict.routerRemark.isEmpty ? liveConflict.routerHostname : liveConflict.routerRemark)
+        return "\(fullIP) is currently used by \(owner). Reboot the router or reconnect both devices to avoid an IP conflict."
+    }
+
+    private var staticIPPendingNote: String? {
+        guard reserveStaticIP,
+              staticIPValidationError == nil,
+              let fullIP = candidateStaticIP,
+              let liveIP = live?.ipAddress,
+              !liveIP.isEmpty,
+              liveIP != fullIP else {
+            return nil
+        }
+        return "Currently \(liveIP). Takes effect when this device reconnects or after a router reboot."
     }
 
     var body: some View {
@@ -107,6 +172,42 @@ struct DeviceDetailSheet: View {
                             options: limitOptions(for: store.uploadLimitPresetsKBps, current: uploadLimitKBps),
                             selection: $uploadLimitKBps
                         )
+                    }
+                }
+
+                Section("Static IP") {
+                    SettingsRow("Reserve Static IP", detail: "Always assign the same local IP to this device") {
+                        Toggle("Reserve Static IP", isOn: $reserveStaticIP)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    if reserveStaticIP {
+                        SettingsRow(
+                            "Reserved IP",
+                            detail: "Range: \(store.dhcpPool.startHost) – \(store.dhcpPool.endHost)"
+                        ) {
+                            StaticIPOctetField(
+                                prefix: store.dhcpPool.prefix,
+                                octetText: $staticOctetText,
+                                placeholder: "\(store.dhcpPool.startHost)"
+                            )
+                        }
+
+                        if let err = staticIPValidationError {
+                            Label(err, systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.red)
+                        } else if let conflict = staticIPConflictWarning {
+                            Label(conflict, systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.orange)
+                        } else if let pending = staticIPPendingNote {
+                            Label(pending, systemImage: "info.circle")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -179,11 +280,58 @@ struct DeviceDetailSheet: View {
                 }
                 .buttonStyle(.appButton(.primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(isSaving)
+                .disabled(isSaving || staticIPValidationError != nil)
             }
             .padding(14)
         }
-        .frame(width: 540, height: 540)
+        .frame(width: 540, height: 610)
+        .onAppear {
+            initializeStaticIPState()
+            Task {
+                await store.refreshStaticIPsNow()
+                if !hasInitializedStaticIP {
+                    initializeStaticIPState()
+                }
+            }
+        }
+        .onChange(of: reserveStaticIP) { _, isOn in
+            if isOn && staticOctetText.isEmpty {
+                let suggested = store.suggestedHostOctet(forMAC: device.macAddress, liveIP: live?.ipAddress)
+                staticOctetText = "\(suggested)"
+            }
+        }
+    }
+
+    private func initializeStaticIPState() {
+        if let existing = existingReservation {
+            reserveStaticIP = true
+            staticOctetText = existing.lastOctet.map(String.init) ?? ""
+            hasInitializedStaticIP = true
+        } else {
+            reserveStaticIP = false
+            let suggested = store.suggestedHostOctet(forMAC: device.macAddress, liveIP: live?.ipAddress)
+            staticOctetText = "\(suggested)"
+            hasInitializedStaticIP = true
+        }
+    }
+
+    private func syncStaticIPIfChanged(effectiveDisplayName: String) async throws {
+        let existing = existingReservation
+        if reserveStaticIP {
+            guard let targetIP = candidateStaticIP else { return }
+            let needsUpdate = existing == nil
+                || existing?.ipAddress != targetIP
+                || existing?.remark != effectiveDisplayName
+            if needsUpdate {
+                try await store.setStaticIP(
+                    macAddress: device.macAddress,
+                    ipAddress: targetIP,
+                    remark: effectiveDisplayName
+                )
+            }
+        } else if existing != nil {
+            try await store.removeStaticIP(macAddress: device.macAddress)
+        }
     }
 
     private func toggleBlockAndClose() {
@@ -224,6 +372,9 @@ struct DeviceDetailSheet: View {
                     uploadLimitKBps: uploadLimitKBps,
                     isBlocked: currentlyBlocked
                 )
+                let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let effectiveName = trimmedName.isEmpty ? device.displayName : trimmedName
+                try await syncStaticIPIfChanged(effectiveDisplayName: effectiveName)
                 dismiss()
             } catch {
                 saveError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

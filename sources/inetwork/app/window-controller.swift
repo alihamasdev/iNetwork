@@ -7,7 +7,7 @@ import SwiftUI
 /// unified NSToolbar with native Liquid Glass `< | >` navigation, always-visible title,
 /// native circular expandable NSSearchToolbarItem, and native NSMenuToolbarItem Sort pill.
 @MainActor
-final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate, NSMenuDelegate {
+final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate {
     private let store: NetworkStore
     private let container: ModelContainer
     let navModel = NavigationModel()
@@ -16,7 +16,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private var split: NSSplitViewController?
     private var navigationGroup: NSToolbarItemGroup?
     private var headingLabel: NSTextField?
-    private var sortMenuItem: NSMenuToolbarItem?
     private var searchToolbarItem: NSSearchToolbarItem?
     private var isSearchingDevices = false
     private var searchOpenedAt: Date = .distantPast
@@ -26,8 +25,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private let headingID = NSToolbarItem.Identifier("iNetworkHeading")
     private let searchButtonID = NSToolbarItem.Identifier("iNetworkSearchButton")
     private let searchFieldID = NSToolbarItem.Identifier("iNetworkSearchField")
-    private let sortID = NSToolbarItem.Identifier("iNetworkSort")
+    private let savedDevicesID = NSToolbarItem.Identifier("iNetworkSavedDevices")
     private let refreshID = NSToolbarItem.Identifier("iNetworkRefresh")
+    private let addStaticIPID = NSToolbarItem.Identifier("iNetworkAddStaticIP")
 
     init(store: NetworkStore, container: ModelContainer) {
         self.store = store
@@ -38,6 +38,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         }
         store.onAppearanceChange = { [weak self] appearance in
             self?.applyAppearance(appearance)
+        }
+        store.onStaticIPCountChange = { [weak self] in
+            self?.syncToolbarAndStore()
         }
     }
 
@@ -125,13 +128,17 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
     private var currentSearchText: String {
         get {
-            navModel.selection == .savedDevices ? navModel.savedDeviceSearchText : navModel.deviceSearchText
+            switch navModel.selection {
+            case .savedDevices: navModel.savedDeviceSearchText
+            case .staticIP: navModel.staticIPSearchText
+            default: navModel.deviceSearchText
+            }
         }
         set {
-            if navModel.selection == .savedDevices {
-                navModel.savedDeviceSearchText = newValue
-            } else {
-                navModel.deviceSearchText = newValue
+            switch navModel.selection {
+            case .savedDevices: navModel.savedDeviceSearchText = newValue
+            case .staticIP: navModel.staticIPSearchText = newValue
+            default: navModel.deviceSearchText = newValue
             }
         }
     }
@@ -146,9 +153,10 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         guard let toolbar = window?.toolbar else { return }
 
-        let showSearchControls = (route == .devices || route == .savedDevices)
-        let showSort = (route == .devices)
+        let showSearchControls = (route == .devices || route == .savedDevices || route == .staticIP)
+        let showSavedDevices = (route == .devices)
         let showRefresh = (route == .status)
+        let showAddStaticIP = (route == .staticIP) && (store.staticIPReservations.count < NetworkStore.maxStaticIPReservations)
 
         isSearchingDevices = false
         if !showSearchControls {
@@ -158,42 +166,31 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         let showSearchField = showSearchControls && !currentSearchText.isEmpty
         let showSearchButton = showSearchControls && !showSearchField
 
-        syncToolbarItem(searchButtonID, in: toolbar, visible: showSearchButton)
-        syncToolbarItem(searchFieldID, in: toolbar, visible: showSearchField)
-        syncToolbarItem(sortID, in: toolbar, visible: showSort)
-        syncToolbarItem(refreshID, in: toolbar, visible: showRefresh)
+        var desiredTrailing: [NSToolbarItem.Identifier] = []
+        if showSearchButton { desiredTrailing.append(searchButtonID) }
+        if showSearchField { desiredTrailing.append(searchFieldID) }
+        if showSavedDevices { desiredTrailing.append(savedDevicesID) }
+        if showAddStaticIP { desiredTrailing.append(addStaticIPID) }
+        if showRefresh { desiredTrailing.append(refreshID) }
+
+        let trailingPool: Set<NSToolbarItem.Identifier> = [
+            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, refreshID
+        ]
+        let currentTrailing = toolbar.items.map(\.itemIdentifier).filter { trailingPool.contains($0) }
+        if currentTrailing != desiredTrailing {
+            for idx in stride(from: toolbar.items.count - 1, through: 0, by: -1) {
+                if trailingPool.contains(toolbar.items[idx].itemIdentifier) {
+                    toolbar.removeItem(at: idx)
+                }
+            }
+            for id in desiredTrailing {
+                toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
+            }
+        }
 
         if showSearchField {
             searchToolbarItem?.searchField.stringValue = currentSearchText
         }
-
-        if showSort {
-            updateSortMenu()
-        }
-    }
-
-    private func syncToolbarItem(_ id: NSToolbarItem.Identifier, in toolbar: NSToolbar, visible: Bool) {
-        let existingIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == id })
-        if visible && existingIndex == nil {
-            toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
-        } else if !visible, let idx = existingIndex {
-            toolbar.removeItem(at: idx)
-        }
-    }
-
-    private func updateSortMenu() {
-        guard let sortMenuItem else { return }
-        sortMenuItem.title = store.deviceSortMode.rawValue
-        let menu = NSMenu()
-        menu.delegate = self
-        for mode in DeviceSortMode.allCases {
-            let item = NSMenuItem(title: mode.rawValue, action: #selector(selectSortMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = mode.rawValue
-            item.state = (mode == store.deviceSortMode) ? .on : .off
-            menu.addItem(item)
-        }
-        sortMenuItem.menu = menu
     }
 
     // MARK: - NSToolbarDelegate
@@ -203,7 +200,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, sortID, refreshID]
+        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, refreshID, addStaticIPID]
     }
 
     func toolbar(
@@ -293,16 +290,15 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             return item
         }
 
-        if id == sortID {
-            let item = NSMenuToolbarItem(itemIdentifier: id)
-            item.label = "Sort"
-            item.title = store.deviceSortMode.rawValue
+        if id == savedDevicesID {
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Saved Devices"
+            item.title = "Saved Devices"
+            item.toolTip = "Saved Devices"
+            item.target = self
+            item.action = #selector(openSavedDevices(_:))
             item.isBordered = true
-            item.showsIndicator = true
-            item.autovalidates = false
             item.visibilityPriority = .high
-            sortMenuItem = item
-            updateSortMenu()
             return item
         }
 
@@ -314,6 +310,18 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh")?.withSymbolConfiguration(config)
             item.target = self
             item.action = #selector(refreshClicked(_:))
+            item.isBordered = true
+            return item
+        }
+
+        if id == addStaticIPID {
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Add Static IP"
+            item.toolTip = "Add Static IP"
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add Static IP")?.withSymbolConfiguration(config)
+            item.target = self
+            item.action = #selector(addStaticIPClicked(_:))
             item.isBordered = true
             return item
         }
@@ -335,11 +343,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         Task { await store.refreshNow() }
     }
 
-    @objc private func selectSortMode(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let mode = DeviceSortMode(rawValue: raw) else { return }
-        store.deviceSortMode = mode
-        updateSortMenu()
+    @objc private func addStaticIPClicked(_ sender: Any?) {
+        navModel.isPresentingAddStaticIP = true
+    }
+
+    @objc private func openSavedDevices(_ sender: Any?) {
+        navModel.navigate(to: .savedDevices)
     }
 
     @objc private func openSearch(_ sender: Any?) {
@@ -379,40 +388,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             toolbar.removeItem(at: idx)
             toolbar.insertItem(withItemIdentifier: searchButtonID, at: idx)
         }
-    }
-
-    func menuWillOpen(_ menu: NSMenu) {
-        guard menu === sortMenuItem?.menu else { return }
-        menu.cancelTrackingWithoutAnimation()
-        DispatchQueue.main.async { [weak self] in
-            self?.presentSpacedSortMenu()
-        }
-    }
-
-    private func presentSpacedSortMenu() {
-        guard let button = findSortToolbarButton(in: window?.contentView?.superview) else { return }
-        let menu = NSMenu()
-        for mode in DeviceSortMode.allCases {
-            let item = NSMenuItem(title: mode.rawValue, action: #selector(selectSortMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = mode.rawValue
-            item.state = (mode == store.deviceSortMode) ? .on : .off
-            menu.addItem(item)
-        }
-        // Clean 6pt gap below the Sort glass pill so the dropdown never collides with the button
-        let origin = NSPoint(x: 0, y: button.bounds.height + 6)
-        menu.popUp(positioning: nil, at: origin, in: button)
-    }
-
-    private func findSortToolbarButton(in view: NSView?) -> NSButton? {
-        guard let view else { return nil }
-        if let btn = view as? NSButton, btn.title == store.deviceSortMode.rawValue {
-            return btn
-        }
-        for sub in view.subviews {
-            if let found = findSortToolbarButton(in: sub) { return found }
-        }
-        return nil
     }
 
     // MARK: - NSWindowDelegate

@@ -1,13 +1,32 @@
 import SwiftData
 import SwiftUI
 
+private enum ConnectedSortColumn: String {
+    case device
+    case ipAddress
+    case download
+    case upload
+    case downloadLimit
+    case uploadLimit
+}
+
 struct DevicesListView: View {
     @Environment(NetworkStore.self) private var store
     @Query(sort: \KnownDevice.lastSeenAt, order: .reverse) private var knownDevices: [KnownDevice]
 
     @Binding var searchText: String
     let onSelectDevice: (KnownDevice) -> Void
-    let onOpenSavedDevices: () -> Void
+
+    @AppStorage("connectedSortColumn") private var sortColumnRaw: String = ConnectedSortColumn.ipAddress.rawValue
+    @AppStorage("connectedSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
+
+    private var sortColumn: ConnectedSortColumn {
+        ConnectedSortColumn(rawValue: sortColumnRaw) ?? .ipAddress
+    }
+
+    private var sortDirection: SortDirection {
+        SortDirection(rawValue: sortDirectionRaw) ?? .ascending
+    }
 
     private var allMerged: [MergedDevice] {
         let merged = store.mergedDevices(from: knownDevices)
@@ -39,29 +58,7 @@ struct DevicesListView: View {
         PageScrollContainer {
             // Connected
             GroupedCard {
-                HStack(spacing: 8) {
-                    sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
-
-                    Spacer()
-
-                    Button(action: onOpenSavedDevices) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "bookmark")
-                                .font(.system(size: 11, weight: .medium))
-                            Text("Saved Devices")
-                            if !knownDevices.isEmpty {
-                                Text("\(knownDevices.count)")
-                                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .buttonStyle(.appButton(.secondary, size: .small))
-                    .padding(.trailing, 2)
-                }
+                sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
             } content: {
                 if connectedDevices.isEmpty {
                     emptyRow(
@@ -81,6 +78,7 @@ struct DevicesListView: View {
                         CardRow(verticalPadding: 8) {
                             ConnectedDeviceRowView(
                                 device: device,
+                                staticReservation: store.staticIPByMAC[device.macAddress],
                                 speedUnit: store.speedUnit,
                                 downloadPresetsKBps: store.downloadLimitPresetsKBps,
                                 uploadPresetsKBps: store.uploadLimitPresetsKBps,
@@ -128,29 +126,74 @@ struct DevicesListView: View {
 
     private var connectedTableHeader: some View {
         HStack(spacing: 8) {
-            Text("Device")
-                .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
+            SortableColumnHeader(
+                title: "Device",
+                column: ConnectedSortColumn.device,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .leading,
+                onSelect: applySort
+            )
+            .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
 
-            Text("IP Address")
-                .frame(width: 126, alignment: .center)
+            SortableColumnHeader(
+                title: "IP Address",
+                column: ConnectedSortColumn.ipAddress,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 126, alignment: .center)
 
-            Text("Download")
-                .frame(width: 74, alignment: .center)
+            SortableColumnHeader(
+                title: "Download",
+                column: ConnectedSortColumn.download,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 74, alignment: .center)
 
-            Text("Upload")
-                .frame(width: 74, alignment: .center)
+            SortableColumnHeader(
+                title: "Upload",
+                column: ConnectedSortColumn.upload,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 74, alignment: .center)
 
-            Text("Download Limit")
-                .frame(width: 92, alignment: .center)
+            SortableColumnHeader(
+                title: "Download Limit",
+                column: ConnectedSortColumn.downloadLimit,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 92, alignment: .center)
 
-            Text("Upload Limit")
-                .frame(width: 92, alignment: .center)
+            SortableColumnHeader(
+                title: "Upload Limit",
+                column: ConnectedSortColumn.uploadLimit,
+                activeColumn: sortColumn,
+                direction: sortDirection,
+                alignment: .center,
+                onSelect: applySort
+            )
+            .frame(width: 92, alignment: .center)
 
             Color.clear
                 .frame(width: 26, height: 1)
         }
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.secondary)
+    }
+
+    private func applySort(_ column: ConnectedSortColumn, _ direction: SortDirection) {
+        sortColumnRaw = column.rawValue
+        sortDirectionRaw = direction.rawValue
     }
 
     private func sectionHeader(title: String, count: String) -> some View {
@@ -179,31 +222,53 @@ struct DevicesListView: View {
     }
 
     private func sortDevices(_ list: [MergedDevice]) -> [MergedDevice] {
-        switch store.deviceSortMode {
-        case .ipAddress:
-            return list.sorted {
-                let ip0 = $0.ipAddress.isEmpty ? "999.999.999.999" : $0.ipAddress
-                let ip1 = $1.ipAddress.isEmpty ? "999.999.999.999" : $1.ipAddress
-                let cmp = ip0.localizedStandardCompare(ip1)
-                if cmp != .orderedSame { return cmp == .orderedAscending }
-                return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        let asc = (sortDirection == .ascending)
+        return list.sorted { lhs, rhs in
+            let order: ComparisonResult
+            switch sortColumn {
+            case .device:
+                order = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+            case .ipAddress:
+                let ip0 = lhs.ipAddress.isEmpty ? "999.999.999.999" : lhs.ipAddress
+                let ip1 = rhs.ipAddress.isEmpty ? "999.999.999.999" : rhs.ipAddress
+                order = ip0.localizedStandardCompare(ip1)
+            case .download:
+                if lhs.downloadSpeedKBps != rhs.downloadSpeedKBps {
+                    order = lhs.downloadSpeedKBps < rhs.downloadSpeedKBps ? .orderedAscending : .orderedDescending
+                } else {
+                    order = .orderedSame
+                }
+            case .upload:
+                if lhs.uploadSpeedKBps != rhs.uploadSpeedKBps {
+                    order = lhs.uploadSpeedKBps < rhs.uploadSpeedKBps ? .orderedAscending : .orderedDescending
+                } else {
+                    order = .orderedSame
+                }
+            case .downloadLimit:
+                let v0 = effectiveLimitSortValue(lhs.activeDownloadLimitKBps)
+                let v1 = effectiveLimitSortValue(rhs.activeDownloadLimitKBps)
+                order = v0 == v1 ? .orderedSame : (v0 < v1 ? .orderedAscending : .orderedDescending)
+            case .uploadLimit:
+                let v0 = effectiveLimitSortValue(lhs.activeUploadLimitKBps)
+                let v1 = effectiveLimitSortValue(rhs.activeUploadLimitKBps)
+                order = v0 == v1 ? .orderedSame : (v0 < v1 ? .orderedAscending : .orderedDescending)
             }
-        case .downloadSpeed:
-            return list.sorted {
-                if $0.downloadSpeedKBps != $1.downloadSpeedKBps { return $0.downloadSpeedKBps > $1.downloadSpeedKBps }
-                return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+
+            if order != .orderedSame {
+                return asc ? (order == .orderedAscending) : (order == .orderedDescending)
             }
-        case .uploadSpeed:
-            return list.sorted {
-                if $0.uploadSpeedKBps != $1.uploadSpeedKBps { return $0.uploadSpeedKBps > $1.uploadSpeedKBps }
-                return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
-            }
+            return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
         }
+    }
+
+    private func effectiveLimitSortValue(_ kbps: Int) -> Int {
+        (kbps <= 0 || kbps >= AppConfig.tendaUnlimitedKBps) ? Int.max : kbps
     }
 }
 
 private struct ConnectedDeviceRowView: View {
     let device: MergedDevice
+    let staticReservation: StaticIPReservation?
     let speedUnit: SpeedUnit
     let downloadPresetsKBps: [Int]
     let uploadPresetsKBps: [Int]
@@ -216,22 +281,15 @@ private struct ConnectedDeviceRowView: View {
             // Column 1: Icon + Status Dot + Name + Model
             Button(action: onEdit) {
                 HStack(spacing: 10) {
-                    ZStack(alignment: .bottomTrailing) {
-                        Image(systemName: device.known.category.symbolName)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(
-                                device.isThisMac ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06),
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            )
-
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
-                    }
-                    .help(device.isThisMac ? "This Mac" : "")
+                    Image(systemName: device.known.category.symbolName)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(device.isThisMac ? Color.blue : Color.primary)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            device.isThisMac ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .help(device.isThisMac ? "This Mac" : "")
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
@@ -262,13 +320,12 @@ private struct ConnectedDeviceRowView: View {
             .buttonStyle(.plain)
             .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
 
-            // Column 2: IP Address
+            // Column 2: IP Address (with Static IP pin or pending indicator)
             let displayIP = !device.ipAddress.isEmpty ? device.ipAddress : "—"
-            CopyableField(
-                text: displayIP,
-                isCopyable: displayIP != "—",
-                font: .system(size: 12).monospacedDigit(),
-                alignment: .center
+            DeviceIPAddressCell(
+                liveIP: displayIP,
+                isOnline: true,
+                staticReservation: staticReservation
             )
             .frame(width: 126, alignment: .center)
 
@@ -331,21 +388,14 @@ private struct BlockedDeviceRowView: View {
         HStack(spacing: 10) {
             Button(action: onEdit) {
                 HStack(spacing: 10) {
-                    ZStack(alignment: .bottomTrailing) {
-                        Image(systemName: device.known.category.symbolName)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.red)
-                            .frame(width: 34, height: 34)
-                            .background(
-                                device.isThisMac ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06),
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            )
-
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
-                    }
+                    Image(systemName: device.known.category.symbolName)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.red)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            device.isThisMac ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {

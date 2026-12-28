@@ -258,6 +258,55 @@ actor TendaRouterAdapter: RouterAdapter {
         )
     }
 
+    func fetchStaticIPs() async throws -> StaticIPSnapshot {
+        let data = try await performGET(
+            path: "/goform/getNAT",
+            modules: "staticIPList,lanCfg"
+        )
+        guard let payload = try? JSONDecoder().decode(TendaNatResponse.self, from: data) else {
+            throw RouterError.invalidResponse(endpoint: "getNAT")
+        }
+
+        let pool = DhcpPoolConfig.parse(
+            lanIP: payload.lanCfg?.lanIP ?? host,
+            startIP: payload.lanCfg?.lanDhcpStartIP ?? "192.168.0.100",
+            endIP: payload.lanCfg?.lanDhcpEndIP ?? "192.168.0.200"
+        )
+
+        let reservations: [StaticIPReservation] = (payload.staticIPList ?? []).compactMap { item in
+            let ip = (item.staticIP ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let mac = NetworkFormatting.normalizeMAC(item.staticMac ?? "")
+            guard !ip.isEmpty, !mac.isEmpty else { return nil }
+            let remark = (item.staticRemark ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return StaticIPReservation(ipAddress: ip, macAddress: mac, remark: remark)
+        }
+
+        return StaticIPSnapshot(reservations: reservations, dhcpPool: pool)
+    }
+
+    func updateStaticIPs(_ reservations: [StaticIPReservation]) async throws {
+        let rows = reservations.map { entry -> String in
+            let ip = sanitizeField(entry.ipAddress)
+            let mac = NetworkFormatting.normalizeMAC(entry.macAddress).uppercased()
+            let remark = sanitizeStaticRemark(entry.remark)
+            return "\(ip)\t\(mac)\t\(remark)\t"
+        }
+        let staticListString = rows.joined(separator: "\n")
+
+        let responseData = try await performPOST(
+            path: "/goform/setNAT",
+            fields: [
+                ("module1", "staticIPList"),
+                ("staticList", staticListString)
+            ]
+        )
+
+        if let text = String(data: responseData, encoding: .utf8),
+           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
+            throw RouterError.saveFailed(action: "update static IP reservations", reason: "router returned \(text.prefix(80))")
+        }
+    }
+
     func fetchHasLoginPassword() async throws -> Bool {
         let data = try await performGET(
             path: "/goform/getSysTools",
@@ -421,6 +470,22 @@ actor TendaRouterAdapter: RouterAdapter {
         }
         return String(cleaned.prefix(63))
     }
+
+    private func sanitizeStaticRemark(_ remark: String) -> String {
+        let cleaned = sanitizeField(remark)
+        if cleaned.isEmpty || cleaned.caseInsensitiveCompare("Unknown") == .orderedSame {
+            return ""
+        }
+        var result = ""
+        var byteCount = 0
+        for ch in cleaned {
+            let size = String(ch).utf8.count
+            if byteCount + size > 63 { break }
+            result.append(ch)
+            byteCount += size
+        }
+        return result
+    }
 }
 
 // MARK: - Tenda F3 Raw JSON Decodables
@@ -531,4 +596,15 @@ private struct TendaLoginAuthResponse: Decodable {
 
 private struct TendaLoginAuth: Decodable {
     let hasLoginPwd: String?
+}
+
+private struct TendaNatResponse: Decodable {
+    let staticIPList: [TendaStaticIPItem]?
+    let lanCfg: TendaLanCfg?
+}
+
+private struct TendaStaticIPItem: Decodable {
+    let staticIP: String?
+    let staticMac: String?
+    let staticRemark: String?
 }

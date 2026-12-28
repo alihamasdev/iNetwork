@@ -6,13 +6,14 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case status = "Status"
     case devices = "Devices"
     case savedDevices = "Saved Devices"
+    case staticIP = "Static IP"
     case wireless = "Wireless"
     case settings = "Settings"
 
     var id: String { rawValue }
 
     static var primaryRoutes: [SidebarDestination] {
-        [.status, .devices, .wireless]
+        [.status, .devices, .staticIP, .wireless]
     }
 
     var symbolName: String {
@@ -20,6 +21,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .status: "network"
         case .devices: "laptopcomputer.and.iphone"
         case .savedDevices: "bookmark"
+        case .staticIP: "pin.fill"
         case .wireless: "wifi"
         case .settings: "gearshape"
         }
@@ -30,6 +32,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .status: .green
         case .devices: .blue
         case .savedDevices: nil
+        case .staticIP: .indigo
         case .wireless: .orange
         case .settings: nil
         }
@@ -44,6 +47,8 @@ final class NavigationModel {
     private var historyIndex: Int = 0
     var deviceSearchText: String = ""
     var savedDeviceSearchText: String = ""
+    var staticIPSearchText: String = ""
+    var isPresentingAddStaticIP: Bool = false
     var onChange: (() -> Void)?
 
     var canGoBack: Bool { historyIndex > 0 }
@@ -206,12 +211,16 @@ struct MainDetailView: View {
                 case .devices:
                     DevicesListView(
                         searchText: $navModel.deviceSearchText,
-                        onSelectDevice: { selectedDevice = $0 },
-                        onOpenSavedDevices: { navModel.navigate(to: .savedDevices) }
+                        onSelectDevice: { selectedDevice = $0 }
                     )
                 case .savedDevices:
                     SavedDevicesView(
                         searchText: $navModel.savedDeviceSearchText,
+                        onSelectDevice: { selectedDevice = $0 }
+                    )
+                case .staticIP:
+                    StaticIPView(
+                        searchText: $navModel.staticIPSearchText,
                         onSelectDevice: { selectedDevice = $0 }
                     )
                 case .wireless:
@@ -224,6 +233,9 @@ struct MainDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(item: $selectedDevice) { device in
             DeviceDetailSheet(device: device)
+        }
+        .sheet(isPresented: $navModel.isPresentingAddStaticIP) {
+            AddStaticIPSheet()
         }
         .sheet(isPresented: Binding(
             get: { store.requiresAdminPasswordPrompt },
