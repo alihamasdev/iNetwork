@@ -7,13 +7,14 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case devices = "Devices"
     case savedDevices = "Saved Devices"
     case staticIP = "Static IP"
+    case portForwarding = "Port Forwarding"
     case wireless = "Wireless"
     case settings = "Settings"
 
     var id: String { rawValue }
 
     static var primaryRoutes: [SidebarDestination] {
-        [.status, .devices, .staticIP, .wireless]
+        [.status, .devices, .staticIP, .portForwarding, .wireless]
     }
 
     var symbolName: String {
@@ -22,6 +23,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .devices: "laptopcomputer.and.iphone"
         case .savedDevices: "bookmark"
         case .staticIP: "pin.fill"
+        case .portForwarding: "arrow.left.arrow.right"
         case .wireless: "wifi"
         case .settings: "gearshape"
         }
@@ -33,6 +35,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .devices: .blue
         case .savedDevices: nil
         case .staticIP: .indigo
+        case .portForwarding: .teal
         case .wireless: .orange
         case .settings: nil
         }
@@ -48,7 +51,9 @@ final class NavigationModel {
     var deviceSearchText: String = ""
     var savedDeviceSearchText: String = ""
     var staticIPSearchText: String = ""
+    var portForwardingSearchText: String = ""
     var isPresentingAddStaticIP: Bool = false
+    var isPresentingAddPortForwarding: Bool = false
     var onChange: (() -> Void)?
 
     var canGoBack: Bool { historyIndex > 0 }
@@ -223,6 +228,10 @@ struct MainDetailView: View {
                         searchText: $navModel.staticIPSearchText,
                         onSelectDevice: { selectedDevice = $0 }
                     )
+                case .portForwarding:
+                    PortForwardingView(
+                        searchText: $navModel.portForwardingSearchText
+                    )
                 case .wireless:
                     WifiSettingsView()
                 case .settings:
@@ -236,6 +245,9 @@ struct MainDetailView: View {
         }
         .sheet(isPresented: $navModel.isPresentingAddStaticIP) {
             AddStaticIPSheet()
+        }
+        .sheet(isPresented: $navModel.isPresentingAddPortForwarding) {
+            AddPortForwardingSheet()
         }
         .sheet(isPresented: Binding(
             get: { store.requiresAdminPasswordPrompt },

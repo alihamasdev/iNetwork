@@ -160,17 +160,19 @@ struct DeviceDetailSheet: View {
 
                 Section("Bandwidth Control") {
                     SettingsRow("Download Speed Limit") {
-                        DropSelect(
-                            "Download Speed Limit",
-                            options: limitOptions(for: store.downloadLimitPresetsKBps, current: downloadLimitKBps),
-                            selection: $downloadLimitKBps
+                        BandwidthLimitSelect(
+                            activeLimitKBps: downloadLimitKBps,
+                            presetsKBps: store.downloadLimitPresetsKBps,
+                            unit: store.speedUnit,
+                            onSelectLimit: { downloadLimitKBps = $0 }
                         )
                     }
                     SettingsRow("Upload Speed Limit") {
-                        DropSelect(
-                            "Upload Speed Limit",
-                            options: limitOptions(for: store.uploadLimitPresetsKBps, current: uploadLimitKBps),
-                            selection: $uploadLimitKBps
+                        BandwidthLimitSelect(
+                            activeLimitKBps: uploadLimitKBps,
+                            presetsKBps: store.uploadLimitPresetsKBps,
+                            unit: store.speedUnit,
+                            onSelectLimit: { uploadLimitKBps = $0 }
                         )
                     }
                 }

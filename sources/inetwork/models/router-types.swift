@@ -67,6 +67,22 @@ struct LiveDevice: Identifiable, Sendable, Equatable {
     var hasActiveLimit: Bool {
         !isBlocked && (!isUnlimitedDownload || !isUnlimitedUpload)
     }
+
+    func withLimits(downloadKBps: Int, uploadKBps: Int) -> LiveDevice {
+        LiveDevice(
+            macAddress: macAddress,
+            ipAddress: ipAddress,
+            routerHostname: routerHostname,
+            routerRemark: routerRemark,
+            connectType: connectType,
+            downloadSpeedKBps: downloadSpeedKBps,
+            uploadSpeedKBps: uploadSpeedKBps,
+            downloadLimitKBps: downloadKBps,
+            uploadLimitKBps: uploadKBps,
+            isBlocked: isBlocked,
+            isThisMac: isThisMac
+        )
+    }
 }
 
 struct RouterOverview: Sendable, Equatable {
@@ -189,6 +205,35 @@ struct DhcpPoolConfig: Sendable, Equatable {
 
 struct StaticIPSnapshot: Sendable, Equatable {
     let reservations: [StaticIPReservation]
+    let dhcpPool: DhcpPoolConfig
+}
+
+enum PortForwardingProtocol: String, CaseIterable, Identifiable, Sendable {
+    case both = "both"
+    case tcp = "tcp"
+    case udp = "udp"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .both: "TCP & UDP"
+        case .tcp: "TCP"
+        case .udp: "UDP"
+        }
+    }
+}
+
+struct PortForwardingRule: Identifiable, Sendable, Equatable {
+    var id: String { "\(externalPort)-\(internalIP)-\(internalPort)-\(protocolType.rawValue)" }
+    let internalIP: String
+    let internalPort: Int
+    let externalPort: Int
+    let protocolType: PortForwardingProtocol
+}
+
+struct PortForwardingSnapshot: Sendable, Equatable {
+    let rules: [PortForwardingRule]
     let dhcpPool: DhcpPoolConfig
 }
 

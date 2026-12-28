@@ -33,6 +33,8 @@ protocol RouterAdapter: Sendable {
     func fetchLanWanSettings() async throws -> LanWanSettings
     func fetchStaticIPs() async throws -> StaticIPSnapshot
     func updateStaticIPs(_ reservations: [StaticIPReservation]) async throws
+    func fetchPortForwardingRules() async throws -> PortForwardingSnapshot
+    func updatePortForwardingRules(_ rules: [PortForwardingRule]) async throws
     func fetchHasLoginPassword() async throws -> Bool
     func rebootRouter() async throws
 }

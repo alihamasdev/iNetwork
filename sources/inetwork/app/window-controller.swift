@@ -28,6 +28,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private let savedDevicesID = NSToolbarItem.Identifier("iNetworkSavedDevices")
     private let refreshID = NSToolbarItem.Identifier("iNetworkRefresh")
     private let addStaticIPID = NSToolbarItem.Identifier("iNetworkAddStaticIP")
+    private let addPortForwardingID = NSToolbarItem.Identifier("iNetworkAddPortForwarding")
 
     init(store: NetworkStore, container: ModelContainer) {
         self.store = store
@@ -40,6 +41,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             self?.applyAppearance(appearance)
         }
         store.onStaticIPCountChange = { [weak self] in
+            self?.syncToolbarAndStore()
+        }
+        store.onPortForwardingCountChange = { [weak self] in
             self?.syncToolbarAndStore()
         }
     }
@@ -131,6 +135,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             switch navModel.selection {
             case .savedDevices: navModel.savedDeviceSearchText
             case .staticIP: navModel.staticIPSearchText
+            case .portForwarding: navModel.portForwardingSearchText
             default: navModel.deviceSearchText
             }
         }
@@ -138,6 +143,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             switch navModel.selection {
             case .savedDevices: navModel.savedDeviceSearchText = newValue
             case .staticIP: navModel.staticIPSearchText = newValue
+            case .portForwarding: navModel.portForwardingSearchText = newValue
             default: navModel.deviceSearchText = newValue
             }
         }
@@ -153,10 +159,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         guard let toolbar = window?.toolbar else { return }
 
-        let showSearchControls = (route == .devices || route == .savedDevices || route == .staticIP)
+        let showSearchControls = (route == .devices || route == .savedDevices || route == .staticIP || route == .portForwarding)
         let showSavedDevices = (route == .devices)
         let showRefresh = (route == .status)
         let showAddStaticIP = (route == .staticIP) && (store.staticIPReservations.count < NetworkStore.maxStaticIPReservations)
+        let showAddPortForwarding = (route == .portForwarding) && (store.portForwardingRules.count < NetworkStore.maxPortForwardingRules)
 
         isSearchingDevices = false
         if !showSearchControls {
@@ -171,10 +178,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         if showSearchField { desiredTrailing.append(searchFieldID) }
         if showSavedDevices { desiredTrailing.append(savedDevicesID) }
         if showAddStaticIP { desiredTrailing.append(addStaticIPID) }
+        if showAddPortForwarding { desiredTrailing.append(addPortForwardingID) }
         if showRefresh { desiredTrailing.append(refreshID) }
 
         let trailingPool: Set<NSToolbarItem.Identifier> = [
-            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, refreshID
+            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID, refreshID
         ]
         let currentTrailing = toolbar.items.map(\.itemIdentifier).filter { trailingPool.contains($0) }
         if currentTrailing != desiredTrailing {
@@ -200,7 +208,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, refreshID, addStaticIPID]
+        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, refreshID, addStaticIPID, addPortForwardingID]
     }
 
     func toolbar(
@@ -326,6 +334,18 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             return item
         }
 
+        if id == addPortForwardingID {
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Add Port Forwarding"
+            item.toolTip = "Add Port Forwarding"
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add Port Forwarding")?.withSymbolConfiguration(config)
+            item.target = self
+            item.action = #selector(addPortForwardingClicked(_:))
+            item.isBordered = true
+            return item
+        }
+
         return nil
     }
 
@@ -345,6 +365,10 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
     @objc private func addStaticIPClicked(_ sender: Any?) {
         navModel.isPresentingAddStaticIP = true
+    }
+
+    @objc private func addPortForwardingClicked(_ sender: Any?) {
+        navModel.isPresentingAddPortForwarding = true
     }
 
     @objc private func openSavedDevices(_ sender: Any?) {

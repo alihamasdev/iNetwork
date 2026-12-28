@@ -120,6 +120,7 @@ final class NetworkStore {
 
     var onAppearanceChange: ((AppAppearance) -> Void)?
     var onStaticIPCountChange: (() -> Void)?
+    var onPortForwardingCountChange: (() -> Void)?
 
     private(set) var isWindowOpen: Bool = true
     private(set) var activeDestination: SidebarDestination = .status
@@ -129,13 +130,15 @@ final class NetworkStore {
     private(set) var liveDevicesByMAC: [String: LiveDevice] = [:]
     private(set) var staticIPReservations: [StaticIPReservation] = []
     private(set) var staticIPByMAC: [String: StaticIPReservation] = [:]
+    private(set) var portForwardingRules: [PortForwardingRule] = []
     private(set) var dhcpPool: DhcpPoolConfig = .defaultTenda
     private(set) var liveSpeedHistory: [LiveSpeedPoint] = []
     private(set) var lastUpdatedAt: Date?
     private(set) var isRefreshingStatus: Bool = false
     private(set) var isRefreshingQos: Bool = false
     private(set) var isRefreshingStaticIPs: Bool = false
-    var isRefreshing: Bool { isRefreshingStatus || isRefreshingQos || isRefreshingStaticIPs }
+    private(set) var isRefreshingPortForwarding: Bool = false
+    var isRefreshing: Bool { isRefreshingStatus || isRefreshingQos || isRefreshingStaticIPs || isRefreshingPortForwarding }
     private(set) var connectionError: String?
     private(set) var statusBanner: String?
     private(set) var compatibility: RouterCompatibility = .supportedTenda
@@ -153,6 +156,12 @@ final class NetworkStore {
     private var hasLoadedInitialStaticIPs = false
     private var wasDisconnected = false
     private var lastAutoRestoreAttempt: [String: Date] = [:]
+    private struct OptimisticLimitOverride {
+        let downloadKBps: Int
+        let uploadKBps: Int
+        let token: UUID
+    }
+    private var pendingLimitOverrides: [String: OptimisticLimitOverride] = [:]
     private var currentGatewayMAC: String?
     private var isCurrentGatewayVerifiedSupported = false
     private var consecutiveFailureCount = 0
@@ -268,6 +277,7 @@ final class NetworkStore {
         liveDevicesByMAC.removeAll()
         staticIPReservations.removeAll()
         staticIPByMAC.removeAll()
+        portForwardingRules.removeAll()
         liveSpeedHistory.removeAll()
         overview = .empty
         connectionError = nil
@@ -374,6 +384,7 @@ final class NetworkStore {
         liveDevicesByMAC.removeAll()
         staticIPReservations.removeAll()
         staticIPByMAC.removeAll()
+        portForwardingRules.removeAll()
         liveSpeedHistory.removeAll()
 
         Task {
@@ -413,6 +424,11 @@ final class NetworkStore {
             if destination == .staticIP {
                 Task {
                     await refreshStaticIPsNow()
+                    await refreshQosNow()
+                }
+            } else if destination == .portForwarding {
+                Task {
+                    await refreshPortForwardingNow()
                     await refreshQosNow()
                 }
             } else if destination == .devices || destination == .savedDevices {
@@ -485,11 +501,40 @@ final class NetworkStore {
 
     func refreshNow() async {
         await refreshStatusNow()
-        if isDevicesRoute(activeDestination) || activeDestination == .staticIP {
+        if isDevicesRoute(activeDestination) || activeDestination == .staticIP || activeDestination == .portForwarding {
             await refreshQosNow()
         }
         if activeDestination == .staticIP || isDevicesRoute(activeDestination) || !hasLoadedInitialStaticIPs {
             await refreshStaticIPsNow()
+        }
+        if activeDestination == .portForwarding {
+            await refreshPortForwardingNow()
+        }
+    }
+
+    func refreshPortForwardingNow() async {
+        syncDetectedGatewayIfAuto()
+        guard compatibility == .supportedTenda else { return }
+        guard !isRefreshingPortForwarding else { return }
+        isRefreshingPortForwarding = true
+        defer { isRefreshingPortForwarding = false }
+
+        do {
+            let snapshot = try await activeAdapter.fetchPortForwardingRules()
+            applyPortForwardingSnapshot(snapshot)
+        } catch {
+            if !(error is CancellationError) {
+                if let urlError = error as? URLError, urlError.code == .cancelled { return }
+            }
+        }
+    }
+
+    private func applyPortForwardingSnapshot(_ snapshot: PortForwardingSnapshot) {
+        let previousCount = portForwardingRules.count
+        dhcpPool = snapshot.dhcpPool
+        portForwardingRules = snapshot.rules
+        if previousCount != snapshot.rules.count {
+            onPortForwardingCountChange?()
         }
     }
 
@@ -680,7 +725,14 @@ final class NetworkStore {
     private func processQosSnapshot(_ snapshot: RouterQosSnapshot) {
         var newLiveMap: [String: LiveDevice] = [:]
         for dev in snapshot.onlineDevices {
-            newLiveMap[dev.macAddress] = dev
+            if let pending = pendingLimitOverrides[dev.macAddress] {
+                newLiveMap[dev.macAddress] = dev.withLimits(
+                    downloadKBps: pending.downloadKBps,
+                    uploadKBps: pending.uploadKBps
+                )
+            } else {
+                newLiveMap[dev.macAddress] = dev
+            }
         }
         for dev in snapshot.blockedDevices {
             newLiveMap[dev.macAddress] = dev
@@ -829,6 +881,9 @@ final class NetworkStore {
 
     private func checkAndAutoRestore(known: KnownDevice, live: LiveDevice) {
         let mac = known.macAddress
+        if pendingLimitOverrides[mac] != nil {
+            return
+        }
         if let lastAttempt = lastAutoRestoreAttempt[mac], Date.now.timeIntervalSince(lastAttempt) < 30 {
             return
         }
@@ -965,19 +1020,65 @@ final class NetworkStore {
     }
 
     func quickSetLimit(device: KnownDevice, downloadKBps: Int, uploadKBps: Int) async {
-        do {
-            try await saveDeviceChanges(
-                device: device,
-                name: device.customName ?? "",
-                category: device.category,
-                deviceModel: device.deviceModel,
-                isTrusted: device.isTrusted,
-                downloadLimitKBps: downloadKBps,
-                uploadLimitKBps: uploadKBps,
-                isBlocked: device.isBlocked
+        let mac = device.macAddress
+        let normalizedDown = max(0, downloadKBps)
+        let normalizedUp = max(0, uploadKBps)
+        let previousSavedDown = device.savedDownloadLimitKBps
+        let previousSavedUp = device.savedUploadLimitKBps
+        let previousLive = liveDevicesByMAC[mac]
+        let token = UUID()
+
+        // Optimistically update both SwiftData and live device state immediately (0ms UI lag).
+        pendingLimitOverrides[mac] = OptimisticLimitOverride(
+            downloadKBps: normalizedDown,
+            uploadKBps: normalizedUp,
+            token: token
+        )
+        device.savedDownloadLimitKBps = normalizedDown
+        device.savedUploadLimitKBps = normalizedUp
+        if let existingLive = previousLive {
+            liveDevicesByMAC[mac] = existingLive.withLimits(
+                downloadKBps: normalizedDown,
+                uploadKBps: normalizedUp
             )
-            flashBanner("Updated \(device.displayName) limit to \(NetworkFormatting.formatLimit(kbps: downloadKBps, unit: speedUnit))")
+        }
+        try? modelContext?.save()
+
+        let update = DevicePolicyUpdate(
+            macAddress: mac,
+            customName: device.customName,
+            downloadLimitKBps: normalizedDown,
+            uploadLimitKBps: normalizedUp,
+            isBlocked: device.isBlocked
+        )
+
+        do {
+            try await activeAdapter.applyDevicePolicy(update)
+            if pendingLimitOverrides[mac]?.token == token {
+                pendingLimitOverrides.removeValue(forKey: mac)
+            }
+            recordEvent(
+                type: .limitChanged,
+                mac: mac,
+                deviceName: device.displayName,
+                message: "Set \(device.displayName) limit to ↓ \(NetworkFormatting.formatLimit(kbps: normalizedDown, unit: speedUnit)) / ↑ \(NetworkFormatting.formatLimit(kbps: normalizedUp, unit: speedUnit))."
+            )
+            flashBanner("Updated \(device.displayName) limit to \(NetworkFormatting.formatLimit(kbps: normalizedDown, unit: speedUnit))")
+            await refreshQosNow()
         } catch {
+            // Roll back to previous values if this is still the latest in-flight change for this device.
+            if pendingLimitOverrides[mac]?.token == token {
+                pendingLimitOverrides.removeValue(forKey: mac)
+                device.savedDownloadLimitKBps = previousSavedDown
+                device.savedUploadLimitKBps = previousSavedUp
+                if let currentLive = liveDevicesByMAC[mac] {
+                    liveDevicesByMAC[mac] = currentLive.withLimits(
+                        downloadKBps: previousLive?.downloadLimitKBps ?? previousSavedDown,
+                        uploadKBps: previousLive?.uploadLimitKBps ?? previousSavedUp
+                    )
+                }
+                try? modelContext?.save()
+            }
             connectionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -1106,6 +1207,65 @@ final class NetworkStore {
         try await activeAdapter.updateStaticIPs(nextList)
         let refreshed = try await activeAdapter.fetchStaticIPs()
         applyStaticIPSnapshot(refreshed)
+    }
+
+    // MARK: - Port Forwarding Rules (Two-Way Sync with Tenda Web)
+
+    static let maxPortForwardingRules = 16
+
+    func addPortForwardingRule(
+        internalIP: String,
+        internalPort: Int,
+        externalPort: Int,
+        protocolType: PortForwardingProtocol
+    ) async throws {
+        let trimmedIP = internalIP.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let latest = try await activeAdapter.fetchPortForwardingRules()
+        applyPortForwardingSnapshot(latest)
+
+        let pool = latest.dhcpPool
+        guard trimmedIP.hasPrefix(pool.prefix),
+              let hostStr = trimmedIP.split(separator: ".").last,
+              let hostOctet = Int(hostStr),
+              hostOctet >= 1 && hostOctet <= 254,
+              trimmedIP != pool.lanIP else {
+            throw RouterError.saveFailed(
+                action: "add port forwarding rule",
+                reason: "Internal IP must be a valid device address on \(pool.prefix)x (not \(pool.lanIP))"
+            )
+        }
+        guard (1...65535).contains(internalPort) else {
+            throw RouterError.saveFailed(action: "add port forwarding rule", reason: "Internal port must be between 1 and 65535")
+        }
+        guard (1...65535).contains(externalPort) else {
+            throw RouterError.saveFailed(action: "add port forwarding rule", reason: "External port must be between 1 and 65535")
+        }
+        if latest.rules.contains(where: { $0.externalPort == externalPort }) {
+            throw RouterError.saveFailed(action: "add port forwarding rule", reason: "External port \(externalPort) is already forwarded")
+        }
+        guard latest.rules.count < Self.maxPortForwardingRules else {
+            throw RouterError.saveFailed(action: "add port forwarding rule", reason: "Tenda supports at most \(Self.maxPortForwardingRules) port forwarding rules")
+        }
+
+        var nextList = latest.rules
+        nextList.append(PortForwardingRule(
+            internalIP: trimmedIP,
+            internalPort: internalPort,
+            externalPort: externalPort,
+            protocolType: protocolType
+        ))
+        try await activeAdapter.updatePortForwardingRules(nextList)
+        let refreshed = try await activeAdapter.fetchPortForwardingRules()
+        applyPortForwardingSnapshot(refreshed)
+    }
+
+    func removePortForwardingRule(_ rule: PortForwardingRule) async throws {
+        let latest = try await activeAdapter.fetchPortForwardingRules()
+        let nextList = latest.rules.filter { $0 != rule }
+        try await activeAdapter.updatePortForwardingRules(nextList)
+        let refreshed = try await activeAdapter.fetchPortForwardingRules()
+        applyPortForwardingSnapshot(refreshed)
     }
 
     func mergedDevices(from knownDevices: [KnownDevice]) -> [MergedDevice] {

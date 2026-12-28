@@ -174,7 +174,7 @@ struct DevicesListView: View {
                 alignment: .center,
                 onSelect: applySort
             )
-            .frame(width: 92, alignment: .center)
+            .frame(width: 102, alignment: .center)
 
             SortableColumnHeader(
                 title: "Upload Limit",
@@ -184,7 +184,7 @@ struct DevicesListView: View {
                 alignment: .center,
                 onSelect: applySort
             )
-            .frame(width: 92, alignment: .center)
+            .frame(width: 96, alignment: .center)
 
             Color.clear
                 .frame(width: 26, height: 1)
@@ -352,7 +352,7 @@ private struct ConnectedDeviceRowView: View {
                     onSetLimit(newDown, device.activeUploadLimitKBps)
                 }
             )
-            .frame(width: 92, alignment: .center)
+            .frame(width: 102, alignment: .center)
 
             // Column 6: Upload Limit Dropdown (Neutral)
             BandwidthLimitSelect(
@@ -363,7 +363,7 @@ private struct ConnectedDeviceRowView: View {
                     onSetLimit(device.activeDownloadLimitKBps, newUp)
                 }
             )
-            .frame(width: 92, alignment: .center)
+            .frame(width: 96, alignment: .center)
 
             // Column 7: Actions Menu (Edit + Block only, no separator, no Forget)
             DeviceActionsMenu(

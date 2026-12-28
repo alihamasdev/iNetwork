@@ -307,6 +307,62 @@ actor TendaRouterAdapter: RouterAdapter {
         }
     }
 
+    func fetchPortForwardingRules() async throws -> PortForwardingSnapshot {
+        let data = try await performGET(
+            path: "/goform/getNAT",
+            modules: "portList,lanCfg"
+        )
+        guard let payload = try? JSONDecoder().decode(TendaPortListResponse.self, from: data) else {
+            throw RouterError.invalidResponse(endpoint: "getNAT")
+        }
+
+        let pool = DhcpPoolConfig.parse(
+            lanIP: payload.lanCfg?.lanIP ?? host,
+            startIP: payload.lanCfg?.lanDhcpStartIP ?? "192.168.0.100",
+            endIP: payload.lanCfg?.lanDhcpEndIP ?? "192.168.0.200"
+        )
+
+        let rules: [PortForwardingRule] = (payload.portList ?? []).compactMap { item in
+            let ip = (item.portListIntranetIP ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !ip.isEmpty,
+                  let inPort = Int((item.portListIntranetPort ?? "").trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let extPort = Int((item.portListExtranetPort ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                return nil
+            }
+            let rawProto = (item.portListProtocol ?? "both").lowercased()
+            let proto = PortForwardingProtocol(rawValue: rawProto) ?? .both
+            return PortForwardingRule(
+                internalIP: ip,
+                internalPort: inPort,
+                externalPort: extPort,
+                protocolType: proto
+            )
+        }
+
+        return PortForwardingSnapshot(rules: rules, dhcpPool: pool)
+    }
+
+    func updatePortForwardingRules(_ rules: [PortForwardingRule]) async throws {
+        let rows = rules.map { rule -> String in
+            let ip = sanitizeField(rule.internalIP)
+            return "\(ip);\(rule.internalPort);\(rule.externalPort);\(rule.protocolType.rawValue)"
+        }
+        let portListString = rows.joined(separator: "~")
+
+        let responseData = try await performPOST(
+            path: "/goform/setNAT",
+            fields: [
+                ("module1", "portList"),
+                ("portList", portListString)
+            ]
+        )
+
+        if let text = String(data: responseData, encoding: .utf8),
+           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
+            throw RouterError.saveFailed(action: "update port forwarding rules", reason: "router returned \(text.prefix(80))")
+        }
+    }
+
     func fetchHasLoginPassword() async throws -> Bool {
         let data = try await performGET(
             path: "/goform/getSysTools",
@@ -607,4 +663,16 @@ private struct TendaStaticIPItem: Decodable {
     let staticIP: String?
     let staticMac: String?
     let staticRemark: String?
+}
+
+private struct TendaPortListResponse: Decodable {
+    let portList: [TendaPortListItem]?
+    let lanCfg: TendaLanCfg?
+}
+
+private struct TendaPortListItem: Decodable {
+    let portListIntranetIP: String?
+    let portListIntranetPort: String?
+    let portListExtranetPort: String?
+    let portListProtocol: String?
 }

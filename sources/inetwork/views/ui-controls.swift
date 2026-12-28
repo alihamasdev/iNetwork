@@ -284,6 +284,8 @@ struct SelectOption<Value: Hashable> {
     }
 }
 
+extension SelectOption: Sendable where Value: Sendable {}
+
 struct DropSelect<Option: Hashable>: View {
     let title: String
     let options: [SelectOption<Option>]
@@ -370,7 +372,7 @@ struct DropSelect<Option: Hashable>: View {
     }
 }
 
-private final class MenuActionCoordinator<Option: Hashable>: NSObject {
+final class MenuActionCoordinator<Option: Hashable>: NSObject {
     let options: [SelectOption<Option>]
     let onPick: (Option) -> Void
 
@@ -385,7 +387,7 @@ private final class MenuActionCoordinator<Option: Hashable>: NSObject {
     }
 }
 
-private struct AnchorCaptureView: NSViewRepresentable {
+struct AnchorCaptureView: NSViewRepresentable {
     @Binding var view: NSView?
 
     func makeNSView(context: Context) -> NSView {
@@ -401,7 +403,244 @@ private struct AnchorCaptureView: NSViewRepresentable {
     }
 }
 
-// MARK: - BandwidthLimitSelect (Neutral Speed Limit Picker)
+// MARK: - ComboSelect (Preset Dropdown + Inline Manual Input)
+
+struct ComboSelect: View {
+    let presets: [SelectOption<Int>]
+    @Binding var value: Int
+    var placeholder: String = ""
+    var suffix: String? = nil
+    var minValue: Int = 1
+    var maxValue: Int = 65535
+    var maxDigits: Int = 5
+    var width: CGFloat = 176
+    var displayValueOnly: Bool = false
+    var onPresetSelected: ((Int) -> Void)? = nil
+    var onCommitManual: ((Int) -> Void)? = nil
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isManualMode = false
+    @State private var manualText = ""
+    @State private var hovering = false
+    @State private var isOpen = false
+    @State private var anchorView: NSView?
+    @State private var clickOutsideMonitor: Any?
+    @FocusState private var isInputFocused: Bool
+
+    private var matchingPreset: SelectOption<Int>? {
+        presets.first { $0.value == value }
+    }
+
+    private var displayTitle: String {
+        if !displayValueOnly, let match = matchingPreset {
+            return match.title
+        }
+        if value > 0 {
+            if let suffix {
+                return "\(value) \(suffix)"
+            }
+            return "\(value)"
+        }
+        return placeholder.isEmpty ? "Select" : placeholder
+    }
+
+    var body: some View {
+        Group {
+            if isManualMode {
+                manualInputBody
+            } else {
+                dropdownBody
+            }
+        }
+        .onChange(of: value) { _, newValue in
+            if isManualMode && !isInputFocused {
+                manualText = newValue > 0 ? "\(newValue)" : ""
+            }
+        }
+    }
+
+    private var dropdownBody: some View {
+        Button {
+            openMenu()
+        } label: {
+            HStack(spacing: 6) {
+                Text(displayTitle)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(isOpen ? 0.12 : hovering ? 0.07 : 0))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .background(AnchorCaptureView(view: $anchorView))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+
+    private var manualInputBody: some View {
+        HStack(spacing: 4) {
+            TextField("", text: Binding(
+                get: { manualText },
+                set: { newValue in
+                    let digitsOnly = String(newValue.filter(\.isNumber).prefix(maxDigits))
+                    manualText = digitsOnly
+                    if let parsed = Int(digitsOnly), parsed >= minValue && parsed <= maxValue {
+                        value = parsed
+                        onCommitManual?(parsed)
+                    }
+                }
+            ), prompt: Text(placeholder.isEmpty ? "\(minValue)–\(maxValue)" : placeholder))
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.trailing)
+            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+            .focused($isInputFocused)
+            .focusEffectDisabled()
+            .onSubmit { commitManual() }
+            .onExitCommand { exitManual() }
+
+            if let suffix {
+                Text(suffix)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+
+            Button {
+                openMenu()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Choose a preset")
+        }
+        .padding(.horizontal, 8)
+        .frame(width: width, height: 26)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(
+                    isInputFocused
+                        ? Color.primary.opacity(0.36)
+                        : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.10)),
+                    lineWidth: isInputFocused ? 1 : 0.75
+                )
+        )
+        .background(AnchorCaptureView(view: $anchorView))
+        .onChange(of: isInputFocused) { _, focused in
+            if !focused && isManualMode {
+                commitManual()
+            }
+        }
+        .onDisappear {
+            removeOutsideClickMonitor()
+        }
+    }
+
+    private func enterManualMode() {
+        manualText = value > 0 ? "\(value)" : ""
+        isManualMode = true
+        installOutsideClickMonitor()
+        DispatchQueue.main.async {
+            isInputFocused = true
+        }
+    }
+
+    private func commitManual() {
+        removeOutsideClickMonitor()
+        let trimmed = manualText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsed = Int(trimmed), parsed >= minValue && parsed <= maxValue {
+            value = parsed
+            onCommitManual?(parsed)
+        }
+        isManualMode = false
+        isInputFocused = false
+    }
+
+    private func exitManual() {
+        removeOutsideClickMonitor()
+        isManualMode = false
+        isInputFocused = false
+    }
+
+    private func installOutsideClickMonitor() {
+        removeOutsideClickMonitor()
+        clickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            guard isManualMode, let anchor = anchorView else { return event }
+            let locInView = anchor.convert(event.locationInWindow, from: nil)
+            if !anchor.bounds.contains(locInView) {
+                commitManual()
+            }
+            return event
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let monitor = clickOutsideMonitor {
+            NSEvent.removeMonitor(monitor)
+            clickOutsideMonitor = nil
+        }
+    }
+
+    @MainActor
+    private func openMenu() {
+        guard let anchor = anchorView else { return }
+        let menu = NSMenu()
+        let manualSentinel = Int.min
+        let allOptions = presets + [SelectOption("Manual", value: manualSentinel)]
+        let coordinator = MenuActionCoordinator<Int>(options: allOptions) { picked in
+            if picked == manualSentinel {
+                enterManualMode()
+            } else {
+                isManualMode = false
+                isInputFocused = false
+                value = picked
+                onPresetSelected?(picked)
+            }
+        }
+        objc_setAssociatedObject(menu, "coordinator", coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+
+        for (index, option) in presets.enumerated() {
+            let item = NSMenuItem(title: option.title, action: #selector(MenuActionCoordinator<Int>.picked(_:)), keyEquivalent: "")
+            item.target = coordinator
+            item.tag = index
+            item.state = (!isManualMode && option.value == value) ? .on : .off
+            menu.addItem(item)
+        }
+
+        menu.addItem(.separator())
+
+        let manualItem = NSMenuItem(title: "Manual", action: #selector(MenuActionCoordinator<Int>.picked(_:)), keyEquivalent: "")
+        manualItem.target = coordinator
+        manualItem.tag = presets.count
+        manualItem.state = (isManualMode || matchingPreset == nil) ? .on : .off
+        menu.addItem(manualItem)
+
+        isOpen = true
+        let originY: CGFloat = anchor.isFlipped ? (anchor.bounds.height + 4) : -4
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: originY), in: anchor)
+        isOpen = false
+    }
+}
+
+// MARK: - BandwidthLimitSelect (Neutral Speed Limit Picker + Manual Input)
 
 struct BandwidthLimitSelect: View {
     let activeLimitKBps: Int
@@ -409,9 +648,14 @@ struct BandwidthLimitSelect: View {
     let unit: SpeedUnit
     let onSelectLimit: (Int) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
     @State private var isOpen = false
+    @State private var isManualMode = false
+    @State private var manualText = ""
     @State private var anchorView: NSView?
+    @State private var clickOutsideMonitor: Any?
+    @FocusState private var isInputFocused: Bool
 
     private var options: [SelectOption<Int>] {
         var values = [0] + presetsKBps.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps }
@@ -427,46 +671,137 @@ struct BandwidthLimitSelect: View {
     }
 
     var body: some View {
-        Button {
-            openMenu()
-        } label: {
-            HStack(spacing: 4) {
-                Text(NetworkFormatting.formatLimit(kbps: activeLimitKBps, unit: unit))
-                    .font(.system(size: 11.5).monospacedDigit())
-                    .foregroundStyle(isLimited ? .primary : .secondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+        if isManualMode {
+            HStack(spacing: 3) {
+                TextField("", text: Binding(
+                    get: { manualText },
+                    set: { manualText = String($0.filter(\.isNumber).prefix(5)) }
+                ))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .focused($isInputFocused)
+                .focusEffectDisabled()
+                .onSubmit { commitManual() }
+                .onExitCommand { cancelManual() }
 
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7.5, weight: .semibold))
+                Text("KB/s")
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
-            .padding(.horizontal, 7)
-            .frame(minHeight: 26)
+            .padding(.horizontal, 6)
+            .frame(height: 24)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(isOpen ? 0.11 : hovering ? 0.07 : 0))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.36), lineWidth: 1)
+            )
+            .background(AnchorCaptureView(view: $anchorView))
+            .onChange(of: isInputFocused) { _, focused in
+                if !focused && isManualMode {
+                    commitManual()
+                }
+            }
+            .onDisappear {
+                removeOutsideClickMonitor()
+            }
+        } else {
+            Button {
+                openMenu()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(NetworkFormatting.formatLimit(kbps: activeLimitKBps, unit: unit))
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundStyle(isLimited ? .primary : .secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 7)
+                .frame(minHeight: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(isOpen ? 0.11 : hovering ? 0.07 : 0))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .background(AnchorCaptureView(view: $anchorView))
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
         }
-        .buttonStyle(.plain)
-        .background(AnchorCaptureView(view: $anchorView))
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+
+    private func enterManualMode() {
+        manualText = isLimited ? "\(activeLimitKBps)" : ""
+        isManualMode = true
+        installOutsideClickMonitor()
+        DispatchQueue.main.async {
+            isInputFocused = true
+        }
+    }
+
+    private func commitManual() {
+        removeOutsideClickMonitor()
+        let trimmed = manualText.trimmingCharacters(in: .whitespacesAndNewlines)
+        isManualMode = false
+        isInputFocused = false
+        if let parsed = Int(trimmed), parsed > 0, parsed < AppConfig.tendaUnlimitedKBps, parsed != activeLimitKBps {
+            onSelectLimit(parsed)
+        }
+    }
+
+    private func cancelManual() {
+        removeOutsideClickMonitor()
+        isManualMode = false
+        isInputFocused = false
+    }
+
+    private func installOutsideClickMonitor() {
+        removeOutsideClickMonitor()
+        clickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            guard isManualMode, let anchor = anchorView else { return event }
+            let locInView = anchor.convert(event.locationInWindow, from: nil)
+            if !anchor.bounds.contains(locInView) {
+                commitManual()
+            }
+            return event
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let monitor = clickOutsideMonitor {
+            NSEvent.removeMonitor(monitor)
+            clickOutsideMonitor = nil
+        }
     }
 
     @MainActor
     private func openMenu() {
         guard let anchor = anchorView else { return }
         let menu = NSMenu()
-        let menuOptions = options
+        let manualSentinel = Int.min
+        let presetOptions = options
+        let allOptions = presetOptions + [SelectOption("Manual", value: manualSentinel)]
         let current = isLimited ? activeLimitKBps : 0
-        let coordinator = MenuActionCoordinator<Int>(options: menuOptions) { picked in
-            onSelectLimit(picked)
+        let coordinator = MenuActionCoordinator<Int>(options: allOptions) { picked in
+            if picked == manualSentinel {
+                enterManualMode()
+            } else {
+                onSelectLimit(picked)
+            }
         }
         objc_setAssociatedObject(menu, "coordinator", coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
-        for (index, option) in menuOptions.enumerated() {
+        for (index, option) in presetOptions.enumerated() {
             let item = NSMenuItem(title: option.title, action: #selector(MenuActionCoordinator<Int>.picked(_:)), keyEquivalent: "")
             item.target = coordinator
             item.tag = index
@@ -474,9 +809,17 @@ struct BandwidthLimitSelect: View {
             menu.addItem(item)
         }
 
+        menu.addItem(.separator())
+
+        let manualItem = NSMenuItem(title: "Manual", action: #selector(MenuActionCoordinator<Int>.picked(_:)), keyEquivalent: "")
+        manualItem.target = coordinator
+        manualItem.tag = presetOptions.count
+        manualItem.state = .off
+        menu.addItem(manualItem)
+
         isOpen = true
-        let origin = NSPoint(x: 0, y: anchor.bounds.height + 4)
-        menu.popUp(positioning: nil, at: origin, in: anchor)
+        let originY: CGFloat = anchor.isFlipped ? (anchor.bounds.height + 4) : -4
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: originY), in: anchor)
         isOpen = false
     }
 }
@@ -527,7 +870,7 @@ struct SortableColumnHeader<Column: Hashable>: View {
             }
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .padding(.vertical, 3)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
