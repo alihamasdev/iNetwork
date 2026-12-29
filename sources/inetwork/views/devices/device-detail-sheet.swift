@@ -140,11 +140,11 @@ struct DeviceDetailSheet: View {
                     .listRowSeparator(.hidden)
 
                     SettingsRow("Model") {
-                        AppTextField("e.g., iPhone 15 Pro, Galaxy S23", text: $deviceModel)
+                        AppInput("e.g., iPhone 15 Pro, Galaxy S23", text: $deviceModel)
                             .frame(width: 220)
                     }
                     SettingsRow("Device") {
-                        DropSelect(
+                        AppSelect(
                             "Device",
                             options: DeviceCategory.allCases.map { SelectOption($0.displayName, value: $0, symbol: $0.symbolName) },
                             selection: $category
@@ -162,16 +162,20 @@ struct DeviceDetailSheet: View {
                     SettingsRow("Download Speed Limit") {
                         BandwidthLimitSelect(
                             activeLimitKBps: downloadLimitKBps,
-                            presetsKBps: store.downloadLimitPresetsKBps,
+                            presetsKBps: AppConfig.speedLimitPresetsKBps,
                             unit: store.speedUnit,
+                            size: .regular,
+                            dimWhenUnlimited: false,
                             onSelectLimit: { downloadLimitKBps = $0 }
                         )
                     }
                     SettingsRow("Upload Speed Limit") {
                         BandwidthLimitSelect(
                             activeLimitKBps: uploadLimitKBps,
-                            presetsKBps: store.uploadLimitPresetsKBps,
+                            presetsKBps: AppConfig.speedLimitPresetsKBps,
                             unit: store.speedUnit,
+                            size: .regular,
+                            dimWhenUnlimited: false,
                             onSelectLimit: { uploadLimitKBps = $0 }
                         )
                     }
@@ -249,40 +253,22 @@ struct DeviceDetailSheet: View {
             Divider()
 
             HStack {
-                if currentlyBlocked {
-                    Button("Unblock Internet Access") {
-                        toggleBlockAndClose()
-                    }
-                    .buttonStyle(.appButton(.secondary))
-                    .disabled(isSaving)
-                } else {
-                    Button("Block Internet Access") {
-                        toggleBlockAndClose()
-                    }
-                    .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
-                    .disabled(isSaving)
-                }
-
                 Spacer()
 
-                Button("Cancel") {
+                AppButton("Cancel") {
                     dismiss()
                 }
-                .buttonStyle(.appButton(.secondary))
                 .keyboardShortcut(.cancelAction)
 
-                Button {
+                AppButton(
+                    "Save",
+                    variant: .prominent,
+                    isBusy: isSaving,
+                    isDisabled: isSaving || staticIPValidationError != nil
+                ) {
                     save()
-                } label: {
-                    if isSaving {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Save")
-                    }
                 }
-                .buttonStyle(.appButton(.primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(isSaving || staticIPValidationError != nil)
             }
             .padding(14)
         }
@@ -333,29 +319,6 @@ struct DeviceDetailSheet: View {
             }
         } else if existing != nil {
             try await store.removeStaticIP(macAddress: device.macAddress)
-        }
-    }
-
-    private func toggleBlockAndClose() {
-        isSaving = true
-        saveError = nil
-        Task {
-            do {
-                try await store.saveDeviceChanges(
-                    device: device,
-                    name: name,
-                    category: category,
-                    deviceModel: deviceModel,
-                    isTrusted: isTrusted,
-                    downloadLimitKBps: downloadLimitKBps,
-                    uploadLimitKBps: uploadLimitKBps,
-                    isBlocked: !currentlyBlocked
-                )
-                dismiss()
-            } catch {
-                saveError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            }
-            isSaving = false
         }
     }
 

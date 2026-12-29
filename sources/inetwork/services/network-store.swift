@@ -102,30 +102,6 @@ final class NetworkStore {
         }
     }
 
-    var downloadLimitPresetsKBps: [Int] = {
-        if let saved = UserDefaults.standard.array(forKey: "downloadLimitPresetsKBps") as? [Int] {
-            let cleaned = Array(Set(saved.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps })).sorted()
-            if !cleaned.isEmpty { return cleaned }
-        }
-        return AppConfig.defaultSpeedLimitPresetsKBps
-    }() {
-        didSet {
-            UserDefaults.standard.set(downloadLimitPresetsKBps, forKey: "downloadLimitPresetsKBps")
-        }
-    }
-
-    var uploadLimitPresetsKBps: [Int] = {
-        if let saved = UserDefaults.standard.array(forKey: "uploadLimitPresetsKBps") as? [Int] {
-            let cleaned = Array(Set(saved.filter { $0 > 0 && $0 < AppConfig.tendaUnlimitedKBps })).sorted()
-            if !cleaned.isEmpty { return cleaned }
-        }
-        return AppConfig.defaultSpeedLimitPresetsKBps
-    }() {
-        didSet {
-            UserDefaults.standard.set(uploadLimitPresetsKBps, forKey: "uploadLimitPresetsKBps")
-        }
-    }
-
     var onAppearanceChange: ((AppAppearance) -> Void)?
     var onStaticIPCountChange: (() -> Void)?
     var onPortForwardingCountChange: (() -> Void)?
@@ -1207,8 +1183,11 @@ final class NetworkStore {
     }
 
     func quickToggleBlock(device: KnownDevice) async {
+        let nextBlocked = !device.isBlocked
+        if nextBlocked && liveDevicesByMAC[device.macAddress]?.isThisMac == true {
+            return
+        }
         do {
-            let nextBlocked = !device.isBlocked
             try await saveDeviceChanges(
                 device: device,
                 name: device.customName ?? "",

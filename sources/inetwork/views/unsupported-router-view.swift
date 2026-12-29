@@ -20,17 +20,9 @@ struct UnsupportedRouterView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
 
-            Button {
+            AppButton("Check Again", isBusy: isChecking, isDisabled: isChecking) {
                 onRetry()
-            } label: {
-                if isChecking {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text("Check Again")
-                }
             }
-            .buttonStyle(.appButton(.secondary))
-            .disabled(isChecking)
             .padding(.top, 4)
         }
         .padding(32)

@@ -17,6 +17,7 @@ struct SavedDevicesView: View {
     let onSelectDevice: (KnownDevice) -> Void
 
     @State private var devicePendingDelete: KnownDevice?
+    @State private var devicePendingBlock: KnownDevice?
     @AppStorage("savedDeviceSortColumn") private var sortColumnRaw: String = SavedDeviceSortColumn.ipAddress.rawValue
     @AppStorage("savedDeviceSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
 
@@ -104,14 +105,16 @@ struct SavedDevicesView: View {
                             device: device,
                             staticReservation: store.staticIPByMAC[device.macAddress],
                             speedUnit: store.speedUnit,
-                            downloadPresetsKBps: store.downloadLimitPresetsKBps,
-                            uploadPresetsKBps: store.uploadLimitPresetsKBps,
                             onEdit: { onSelectDevice(device.known) },
                             onSetLimit: { down, up in
                                 Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
                             },
                             onToggleBlock: {
-                                Task { await store.quickToggleBlock(device: device.known) }
+                                if device.isBlocked {
+                                    Task { await store.quickToggleBlock(device: device.known) }
+                                } else {
+                                    devicePendingBlock = device.known
+                                }
                             },
                             onForget: {
                                 devicePendingDelete = device.known
@@ -143,6 +146,25 @@ struct SavedDevicesView: View {
             if let target = devicePendingDelete {
                 Text("This removes the saved record for \(target.macAddress) from iNetwork.")
             }
+        }
+        .alert(
+            "Block “\(devicePendingBlock?.displayName ?? "Device")”?",
+            isPresented: Binding(
+                get: { devicePendingBlock != nil },
+                set: { if !$0 { devicePendingBlock = nil } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) {
+                devicePendingBlock = nil
+            }
+            Button("Block", role: .destructive) {
+                if let target = devicePendingBlock {
+                    Task { await store.quickToggleBlock(device: target) }
+                }
+                devicePendingBlock = nil
+            }
+        } message: {
+            Text("This device will lose internet access until you unblock it.")
         }
     }
 
@@ -213,8 +235,6 @@ private struct SavedDeviceRowView: View {
     let device: MergedDevice
     let staticReservation: StaticIPReservation?
     let speedUnit: SpeedUnit
-    let downloadPresetsKBps: [Int]
-    let uploadPresetsKBps: [Int]
     let onEdit: () -> Void
     let onSetLimit: (Int, Int) -> Void
     let onToggleBlock: () -> Void
@@ -294,7 +314,7 @@ private struct SavedDeviceRowView: View {
             // Cell 4: Download Limit (Neutral)
             BandwidthLimitSelect(
                 activeLimitKBps: device.activeDownloadLimitKBps,
-                presetsKBps: downloadPresetsKBps,
+                presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
                 onSelectLimit: { newDown in
                     onSetLimit(newDown, device.activeUploadLimitKBps)
@@ -305,7 +325,7 @@ private struct SavedDeviceRowView: View {
             // Cell 5: Upload Limit (Neutral)
             BandwidthLimitSelect(
                 activeLimitKBps: device.activeUploadLimitKBps,
-                presetsKBps: uploadPresetsKBps,
+                presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
                 onSelectLimit: { newUp in
                     onSetLimit(device.activeDownloadLimitKBps, newUp)
@@ -317,6 +337,7 @@ private struct SavedDeviceRowView: View {
             DeviceActionsMenu(
                 macAddress: device.macAddress,
                 isBlocked: device.isBlocked,
+                isThisMac: device.isThisMac,
                 onEdit: onEdit,
                 onToggleBlock: onToggleBlock,
                 onForget: onForget

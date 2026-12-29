@@ -127,7 +127,7 @@ struct InternetSettingsView: View {
                 Form {
                     Section {
                         SettingsRow("Connection Type") {
-                            DropSelect(
+                            AppSelect(
                                 "Connection Type",
                                 options: connectionTypeOptions,
                                 selection: $selectedType
@@ -136,29 +136,29 @@ struct InternetSettingsView: View {
 
                         if selectedType == .pptp {
                             SettingsRow("PPTP Server Address") {
-                                AppTextField("Server Addr from ISP", text: profileBinding(\.serverAddr))
+                                AppInput("Server Addr from ISP", text: profileBinding(\.serverAddr))
                                     .frame(width: 240)
                             }
                         }
 
                         if selectedType == .l2tp {
                             SettingsRow("L2TP Server Address") {
-                                AppTextField("Server Addr from ISP", text: profileBinding(\.serverAddr))
+                                AppInput("Server Addr from ISP", text: profileBinding(\.serverAddr))
                                     .frame(width: 240)
                             }
                         }
 
                         if selectedType == .pppoe || selectedType == .pppoe2 || selectedType == .pptp || selectedType == .l2tp {
                             SettingsRow("User Name") {
-                                AppTextField("User Name from ISP", text: profileBinding(\.userName))
+                                AppInput("User Name from ISP", text: profileBinding(\.userName))
                                     .frame(width: 240)
                             }
 
                             SettingsRow("Password") {
-                                AppSecureField(
+                                AppInput(
                                     "Password from ISP",
                                     text: profileBinding(\.password),
-                                    showRevealToggle: true
+                                    kind: .password
                                 )
                                 .frame(width: 240)
                             }
@@ -172,25 +172,25 @@ struct InternetSettingsView: View {
                             "MTU",
                             detail: "Range: \(selectedType.mtuRange.lowerBound)–\(selectedType.mtuRange.upperBound)"
                         ) {
-                            AppTextField(selectedType.defaultMTU, text: profileBinding(\.mtu))
+                            AppInput(selectedType.defaultMTU, text: profileBinding(\.mtu))
                                 .frame(width: 120)
                         }
 
                         if selectedType == .pppoe || selectedType == .pppoe2 {
                             SettingsRow("Server Name", detail: "Optional") {
-                                AppTextField("Server Name from ISP", text: profileBinding(\.serverName))
+                                AppInput("Server Name from ISP", text: profileBinding(\.serverName))
                                     .frame(width: 240)
                             }
 
                             SettingsRow("Service Name", detail: "Optional") {
-                                AppTextField("Service Name from ISP", text: profileBinding(\.serviceName))
+                                AppInput("Service Name from ISP", text: profileBinding(\.serviceName))
                                     .frame(width: 240)
                             }
                         }
 
                         if selectedType.supportsAddressType {
                             SettingsRow("Address Type") {
-                                DropSelect(
+                                AppSelect(
                                     "Address Type",
                                     options: addressTypeOptions,
                                     selection: profileBinding(\.ipType)
@@ -212,17 +212,14 @@ struct InternetSettingsView: View {
                                         .fixedSize(horizontal: false, vertical: true)
 
                                     if status.isCloneMacSuggested && !snapshot.hostMAC.isEmpty {
-                                        Button {
+                                        AppButton(
+                                            "Clone MAC address",
+                                            size: .small,
+                                            isBusy: isCloningMAC,
+                                            isDisabled: isCloningMAC
+                                        ) {
                                             Task { await cloneHostMAC(snapshot.hostMAC) }
-                                        } label: {
-                                            if isCloningMAC {
-                                                ProgressView().controlSize(.small)
-                                            } else {
-                                                Text("Clone MAC address")
-                                            }
                                         }
-                                        .buttonStyle(.appButton(.secondary, size: .small))
-                                        .disabled(isCloningMAC)
                                     }
                                 }
                                 .frame(maxWidth: 360, alignment: .trailing)
@@ -244,24 +241,22 @@ struct InternetSettingsView: View {
 
                         HStack(spacing: 8) {
                             Spacer()
-                            Button("Cancel") {
+                            AppButton(
+                                "Cancel",
+                                isDisabled: !hasChanges || isSaving
+                            ) {
                                 revertChanges()
                                 clearSuccess()
                             }
-                            .buttonStyle(.appButton(.secondary))
-                            .disabled(!hasChanges || isSaving)
 
-                            Button {
+                            AppButton(
+                                "Save",
+                                variant: .prominent,
+                                isBusy: isSaving,
+                                isDisabled: !hasChanges || validationError != nil || isSaving
+                            ) {
                                 Task { await save() }
-                            } label: {
-                                if isSaving {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Save")
-                                }
                             }
-                            .buttonStyle(.appButton(.primary))
-                            .disabled(!hasChanges || validationError != nil || isSaving)
                         }
                     }
 
@@ -302,27 +297,27 @@ struct InternetSettingsView: View {
     @ViewBuilder
     private var staticIPRows: some View {
         SettingsRow("IP Address") {
-            AppTextField("e.g. 203.0.113.10", text: staticIPBinding(\.ipAddress))
+            AppInput("e.g. 203.0.113.10", text: staticIPBinding(\.ipAddress))
                 .frame(width: 240)
         }
 
         SettingsRow("Subnet Mask") {
-            AppTextField("e.g. 255.255.255.0", text: staticIPBinding(\.subnetMask))
+            AppInput("e.g. 255.255.255.0", text: staticIPBinding(\.subnetMask))
                 .frame(width: 240)
         }
 
         SettingsRow("Default Gateway") {
-            AppTextField("e.g. 203.0.113.1", text: staticIPBinding(\.defaultGateway))
+            AppInput("e.g. 203.0.113.1", text: staticIPBinding(\.defaultGateway))
                 .frame(width: 240)
         }
 
         SettingsRow("Preferred DNS") {
-            AppTextField("e.g. 8.8.8.8", text: staticIPBinding(\.preferredDNS))
+            AppInput("e.g. 8.8.8.8", text: staticIPBinding(\.preferredDNS))
                 .frame(width: 240)
         }
 
         SettingsRow("Alternate DNS", detail: "Optional") {
-            AppTextField("e.g. 8.8.4.4", text: staticIPBinding(\.alternateDNS))
+            AppInput("e.g. 8.8.4.4", text: staticIPBinding(\.alternateDNS))
                 .frame(width: 240)
         }
     }

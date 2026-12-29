@@ -296,24 +296,21 @@ struct MainDetailView: View {
             }
 
             HStack {
-                Button("Quit") {
+                AppButton("Quit") {
                     NSApp.terminate(nil)
                 }
-                .buttonStyle(.appButton(.secondary))
 
                 Spacer()
 
                 if let url = store.quickSetupURL {
-                    Button("Open Setup Page") {
+                    AppButton("Open Setup Page") {
                         NSWorkspace.shared.open(url)
                     }
-                    .buttonStyle(.appButton(.secondary))
                 }
 
-                Button("Retry") {
+                AppButton("Retry", variant: .prominent) {
                     Task { await store.refreshNow() }
                 }
-                .buttonStyle(.appButton(.primary))
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -337,24 +334,21 @@ struct MainDetailView: View {
                 }
             }
 
-            AppSecureField("Admin Password", text: $adminPasswordDraft, alignment: .leading, showRevealToggle: true)
+            AppInput("Admin Password", text: $adminPasswordDraft, kind: .password, alignment: .leading)
 
             HStack {
-                Button("Quit") {
+                AppButton("Quit") {
                     NSApp.terminate(nil)
                 }
-                .buttonStyle(.appButton(.secondary))
 
                 Spacer()
 
-                Button("Connect") {
+                AppButton("Connect", variant: .prominent, isDisabled: adminPasswordDraft.isEmpty) {
                     let pwd = adminPasswordDraft
                     adminPasswordDraft = ""
                     store.updateConnectionSettings(host: store.routerHost, password: pwd)
                 }
-                .buttonStyle(.appButton(.primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(adminPasswordDraft.isEmpty)
             }
         }
         .padding(20)

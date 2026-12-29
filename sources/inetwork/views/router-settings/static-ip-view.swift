@@ -325,7 +325,7 @@ struct AddStaticIPSheet: View {
                             .foregroundStyle(.secondary)
                     } else {
                         SettingsRow("Device", detail: "Online or previously connected") {
-                            DropSelect(
+                            AppSelect(
                                 "Device",
                                 options: availableDevices.map { dev in
                                     SelectOption(
@@ -383,24 +383,20 @@ struct AddStaticIPSheet: View {
             HStack {
                 Spacer()
 
-                Button("Cancel") {
+                AppButton("Cancel") {
                     dismiss()
                 }
-                .buttonStyle(.appButton(.secondary))
                 .keyboardShortcut(.cancelAction)
 
-                Button {
+                AppButton(
+                    "Save",
+                    variant: .prominent,
+                    isBusy: isSaving,
+                    isDisabled: !canSave
+                ) {
                     save()
-                } label: {
-                    if isSaving {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Save")
-                    }
                 }
-                .buttonStyle(.appButton(.primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
             }
             .padding(14)
         }
@@ -466,30 +462,21 @@ struct StaticIPOctetField: View {
     let prefix: String
     @Binding var octetText: String
     var placeholder: String = "100"
+    var variant: GlassSurfaceVariant = .glass
     var onSubmit: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 0) {
-            Text(prefix)
-                .font(.system(size: 13).monospacedDigit())
-                .foregroundStyle(.secondary)
-
-            TextField("", text: Binding(
-                get: { octetText },
-                set: { newValue in
-                    let digitsOnly = newValue.filter(\.isNumber)
-                    octetText = String(digitsOnly.prefix(3))
-                }
-            ), prompt: Text(placeholder))
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(.leading)
-            .font(.system(size: 13).monospacedDigit())
-            .frame(width: 30)
-            .onSubmit {
-                onSubmit?()
-            }
-        }
+        AppInput(
+            placeholder,
+            text: $octetText,
+            variant: variant,
+            alignment: .leading,
+            prefix: prefix,
+            font: .system(size: 13).monospacedDigit(),
+            digitsOnlyMaxLength: 3,
+            onSubmit: onSubmit
+        )
+        .frame(width: 140)
     }
 }
 
@@ -606,15 +593,14 @@ private struct StaticIPRowView: View {
                 .frame(width: 108, alignment: .center)
 
             // Column 5: Remove
-            Button(action: onRemove) {
-                if isRemoving {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text("Remove")
-                }
-            }
-            .buttonStyle(.appButton(.secondary, size: .small, tint: AppButtonStyle.dangerTint))
-            .disabled(isRemoving)
+            AppButton(
+                "Remove",
+                variant: .destructive,
+                size: .small,
+                isBusy: isRemoving,
+                isDisabled: isRemoving,
+                action: onRemove
+            )
             .frame(width: 68, alignment: .trailing)
         }
         .padding(.vertical, 2)

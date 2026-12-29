@@ -9,7 +9,6 @@ struct RemoteAccessView: View {
     @State private var portText: String = "8080"
     @State private var publicIP: String?
     @State private var isLoadingPublicIP = false
-    @State private var didCopyURL = false
     @State private var successMessage: String?
     @State private var successDismissTask: Task<Void, Never>?
 
@@ -121,31 +120,15 @@ struct RemoteAccessView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 } else if let urlString = remoteURLString {
-                                    CopyableField(
-                                        text: urlString,
-                                        font: .system(size: 12.5).monospaced(),
-                                        alignment: .trailing
-                                    )
-
-                                    Button {
-                                        copyURL(urlString)
-                                    } label: {
-                                        Image(systemName: didCopyURL ? "checkmark" : "doc.on.doc")
-                                            .font(.system(size: 11.5, weight: .medium))
-                                            .foregroundStyle(didCopyURL ? .green : .secondary)
-                                            .frame(width: 16, height: 16)
-                                    }
-                                    .buttonStyle(.appButton(.secondary, size: .small))
-                                    .help(didCopyURL ? "Copied" : "Copy URL")
+                                    AppInput(copyableText: urlString)
                                 } else {
                                     Text("Public IP unavailable")
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
 
-                                    Button("Retry") {
+                                    AppButton("Retry", size: .small) {
                                         Task { await fetchPublicIP() }
                                     }
-                                    .buttonStyle(.appButton(.secondary, size: .small))
                                 }
                             }
                         }
@@ -182,7 +165,7 @@ struct RemoteAccessView: View {
                                 "Allowed IP Address",
                                 detail: "Only this public IPv4 address will be permitted to connect."
                             ) {
-                                AppTextField("e.g. 203.0.113.25", text: $customIP)
+                                AppInput("e.g. 203.0.113.25", text: $customIP)
                                     .frame(width: 190)
                             }
                         }
@@ -191,7 +174,7 @@ struct RemoteAccessView: View {
                             "Port",
                             detail: "External port for remote access (1024–65534)."
                         ) {
-                            AppTextField("8080", text: $portText)
+                            AppInput("8080", text: $portText)
                                 .frame(width: 110)
                         }
 
@@ -210,24 +193,22 @@ struct RemoteAccessView: View {
 
                         HStack(spacing: 8) {
                             Spacer()
-                            Button("Cancel") {
+                            AppButton(
+                                "Cancel",
+                                isDisabled: !hasChanges || store.isSavingRemoteAccess
+                            ) {
                                 syncDraftFromStore()
                                 clearSuccess()
                             }
-                            .buttonStyle(.appButton(.secondary))
-                            .disabled(!hasChanges || store.isSavingRemoteAccess)
 
-                            Button {
+                            AppButton(
+                                "Save",
+                                variant: .prominent,
+                                isBusy: store.isSavingRemoteAccess,
+                                isDisabled: !hasChanges || validationError != nil || store.isSavingRemoteAccess
+                            ) {
                                 Task { await save() }
-                            } label: {
-                                if store.isSavingRemoteAccess {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Save")
-                                }
                             }
-                            .buttonStyle(.appButton(.primary))
-                            .disabled(!hasChanges || validationError != nil || store.isSavingRemoteAccess)
                         }
                     }
                     .opacity(isEnabled ? 1 : 0.45)
@@ -319,16 +300,6 @@ struct RemoteAccessView: View {
         if didSave {
             syncDraftFromStore()
             showSuccess("Remote access settings updated on your router.")
-        }
-    }
-
-    private func copyURL(_ urlString: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(urlString, forType: .string)
-        didCopyURL = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            didCopyURL = false
         }
     }
 

@@ -275,15 +275,14 @@ private struct PortForwardingRowView: View {
                 .frame(width: 100, alignment: .center)
 
             // Column 5: Remove
-            Button(action: onRemove) {
-                if isRemoving {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text("Remove")
-                }
-            }
-            .buttonStyle(.appButton(.secondary, size: .small, tint: AppButtonStyle.dangerTint))
-            .disabled(isRemoving)
+            AppButton(
+                "Remove",
+                variant: .destructive,
+                size: .small,
+                isBusy: isRemoving,
+                isDisabled: isRemoving,
+                action: onRemove
+            )
             .frame(width: 68, alignment: .trailing)
         }
         .padding(.vertical, 2)
@@ -388,16 +387,16 @@ struct AddPortForwardingSheet: View {
                     .listRowSeparator(.hidden)
 
                     SettingsRow("Internal IP") {
-                        InternalIPComboSelect(
+                        AppPrefixedManualSelect(
                             prefix: store.dhcpPool.prefix,
-                            deviceOptions: deviceIPOptions,
-                            octetText: $hostOctetText,
+                            options: deviceIPOptions,
+                            suffixText: $hostOctetText,
                             placeholder: "\(store.dhcpPool.startHost)"
                         )
                     }
 
                     SettingsRow("Internal Port") {
-                        ComboSelect(
+                        AppManualSelect(
                             presets: PortForwardingPresets.options,
                             value: $internalPort,
                             placeholder: "1–65535",
@@ -415,7 +414,7 @@ struct AddPortForwardingSheet: View {
                     }
 
                     SettingsRow("External Port") {
-                        ComboSelect(
+                        AppManualSelect(
                             presets: PortForwardingPresets.options,
                             value: $externalPort,
                             placeholder: "1–65535",
@@ -427,7 +426,7 @@ struct AddPortForwardingSheet: View {
                     }
 
                     SettingsRow("Protocol") {
-                        DropSelect(
+                        AppSelect(
                             "Protocol",
                             options: PortForwardingProtocol.allCases.map { SelectOption($0.displayName, value: $0) },
                             selection: $protocolType
@@ -453,24 +452,20 @@ struct AddPortForwardingSheet: View {
             HStack {
                 Spacer()
 
-                Button("Cancel") {
+                AppButton("Cancel") {
                     dismiss()
                 }
-                .buttonStyle(.appButton(.secondary))
                 .keyboardShortcut(.cancelAction)
 
-                Button {
+                AppButton(
+                    "Save",
+                    variant: .prominent,
+                    isBusy: isSaving,
+                    isDisabled: !canSave
+                ) {
                     save()
-                } label: {
-                    if isSaving {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Save")
-                    }
                 }
-                .buttonStyle(.appButton(.primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
             }
             .padding(14)
         }
@@ -501,216 +496,5 @@ struct AddPortForwardingSheet: View {
             }
             isSaving = false
         }
-    }
-}
-
-// MARK: - Internal IP Device Picker (Pinned Top Manual + Scrollable 5-Device List)
-
-private struct InternalIPComboSelect: View {
-    let prefix: String
-    let deviceOptions: [SelectOption<String>]
-    @Binding var octetText: String
-    var placeholder: String = "100"
-
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var isManualMode = false
-    @State private var hovering = false
-    @State private var isPopoverOpen = false
-    @FocusState private var isInputFocused: Bool
-
-    private let maxVisibleDevices = 5
-    private let rowHeight: CGFloat = 28
-
-    private var currentFullIP: String {
-        let trimmed = octetText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        return "\(prefix)\(trimmed)"
-    }
-
-    private var matchedDevice: SelectOption<String>? {
-        deviceOptions.first { $0.value == currentFullIP }
-    }
-
-    var body: some View {
-        Group {
-            if isManualMode || deviceOptions.isEmpty {
-                manualFieldBody
-            } else {
-                dropdownTriggerBody
-            }
-        }
-        .popover(isPresented: $isPopoverOpen, arrowEdge: .bottom) {
-            devicePickerPopover
-        }
-    }
-
-    private var manualSentinel: String { "__manual__" }
-
-    private var ipPickerSelection: Binding<String> {
-        Binding(
-            get: { currentFullIP },
-            set: { picked in
-                if picked == manualSentinel {
-                    isManualMode = true
-                    DispatchQueue.main.async {
-                        isInputFocused = true
-                    }
-                } else {
-                    isManualMode = false
-                    isInputFocused = false
-                    if let last = picked.split(separator: ".").last {
-                        octetText = String(last)
-                    }
-                }
-            }
-        )
-    }
-
-    private var manualFieldBody: some View {
-        HStack(spacing: 0) {
-            Text(prefix)
-                .font(.system(size: 13).monospacedDigit())
-                .foregroundStyle(.secondary)
-
-            TextField("", text: Binding(
-                get: { octetText },
-                set: { octetText = String($0.filter(\.isNumber).prefix(3)) }
-            ), prompt: Text(placeholder))
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(.leading)
-            .font(.system(size: 13).monospacedDigit())
-            .frame(width: 30)
-            .focused($isInputFocused)
-            .onExitCommand {
-                if !deviceOptions.isEmpty {
-                    isManualMode = false
-                    isInputFocused = false
-                }
-            }
-
-            if !deviceOptions.isEmpty {
-                Button {
-                    isPopoverOpen = true
-                } label: {
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .padding(.leading, 4)
-                .help("Choose a device")
-            }
-        }
-    }
-
-    private var dropdownTriggerBody: some View {
-        Picker("", selection: ipPickerSelection) {
-            Text("Manual").tag(manualSentinel)
-            Divider()
-            if matchedDevice == nil && !currentFullIP.isEmpty {
-                Text(currentFullIP).tag(currentFullIP)
-            }
-            ForEach(Array(deviceOptions.enumerated()), id: \.offset) { _, option in
-                if let symbol = option.symbol {
-                    Label(option.title, systemImage: symbol)
-                        .tag(option.value)
-                } else {
-                    Text(option.title)
-                        .tag(option.value)
-                }
-            }
-        }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .fixedSize()
-    }
-
-    private var devicePickerPopover: some View {
-        let visibleCount = min(deviceOptions.count, maxVisibleDevices)
-        let listHeight = CGFloat(visibleCount) * rowHeight
-
-        return VStack(alignment: .leading, spacing: 0) {
-            PickerPopoverRow(
-                title: "Manual",
-                symbol: "keyboard",
-                isSelected: isManualMode || matchedDevice == nil
-            ) {
-                isPopoverOpen = false
-                isManualMode = true
-                DispatchQueue.main.async { isInputFocused = true }
-            }
-
-            if !deviceOptions.isEmpty {
-                Divider()
-                    .padding(.vertical, 4)
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(deviceOptions, id: \.value) { option in
-                            PickerPopoverRow(
-                                title: option.title,
-                                symbol: option.symbol,
-                                isSelected: !isManualMode && option.value == currentFullIP
-                            ) {
-                                isPopoverOpen = false
-                                isManualMode = false
-                                isInputFocused = false
-                                if let last = option.value.split(separator: ".").last {
-                                    octetText = String(last)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(height: listHeight)
-            }
-        }
-        .padding(6)
-        .frame(width: 240)
-    }
-}
-
-private struct PickerPopoverRow: View {
-    let title: String
-    let symbol: String?
-    let isSelected: Bool
-    let action: () -> Void
-
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .opacity(isSelected ? 1 : 0)
-                    .frame(width: 12)
-
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 14)
-                }
-
-                Text(title)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 27)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(hovering ? 0.10 : 0))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 }

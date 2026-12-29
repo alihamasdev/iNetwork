@@ -11,7 +11,7 @@ enum SpeedUnit: String, CaseIterable, Identifiable, Sendable {
 enum AppConfig {
     static let defaultRouterHost = "192.168.0.1"
     static let tendaUnlimitedKBps = 38_528
-    static let defaultSpeedLimitPresetsKBps = [128, 256, 512, 1024, 2048]
+    static let speedLimitPresetsKBps = [64, 128, 256, 512, 1024]
     static let defaultPollingInterval: TimeInterval = 2.5
     static let backgroundPollingInterval: TimeInterval = 5.0
     static let maxLiveChartPoints = 60

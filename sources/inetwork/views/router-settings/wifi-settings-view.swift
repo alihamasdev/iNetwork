@@ -62,23 +62,23 @@ struct WifiSettingsView: View {
                 Form {
                     Section {
                         SettingsRow("Wi-Fi Name", detail: "The network name visible to devices.") {
-                            AppTextField("SSID", text: binding(\.ssid, default: current.ssid))
+                            AppInput("SSID", text: binding(\.ssid, default: current.ssid))
                                 .frame(width: 220)
                         }
 
                         if current.securityMode != "none" {
                             SettingsRow("Wi-Fi Password", detail: "Required to connect to this Wi-Fi network.") {
-                                AppSecureField(
+                                AppInput(
                                     "Password",
                                     text: binding(\.password, default: current.password),
-                                    showRevealToggle: true
+                                    kind: .password
                                 )
                                 .frame(width: 220)
                             }
                         }
 
                         SettingsRow("Security Mode", detail: "WPA2-PSK is recommended for modern devices.") {
-                            DropSelect("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
+                            AppSelect("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
                         }
 
                         SettingsRow("Hide Wi-Fi", detail: "Devices must type the network name manually to connect.") {
@@ -90,58 +90,54 @@ struct WifiSettingsView: View {
 
                         HStack(spacing: 8) {
                             Spacer()
-                            Button("Cancel") {
+                            AppButton(
+                                "Cancel",
+                                isDisabled: !hasBasicChanges || isSaving
+                            ) {
                                 revertBasicChanges()
                             }
-                            .buttonStyle(.appButton(.secondary))
-                            .disabled(!hasBasicChanges || isSaving)
 
-                            Button {
+                            AppButton(
+                                "Save",
+                                variant: .prominent,
+                                isBusy: isSaving,
+                                isDisabled: !hasBasicChanges || isSaving
+                            ) {
                                 showConfirmAlert = true
-                            } label: {
-                                if isSaving {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Save")
-                                }
                             }
-                            .buttonStyle(.appButton(.primary))
-                            .disabled(!hasBasicChanges || isSaving)
                         }
                     }
 
                     Section("Wireless Parameters") {
                         SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
-                            DropSelect("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
+                            AppSelect("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
                         }
 
                         SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
-                            DropSelect("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
+                            AppSelect("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
                         }
 
                         SettingsRow("Transmit Power", detail: "Signal strength broadcast by the router.") {
-                            DropSelect("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
+                            AppSelect("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
                         }
 
                         HStack(spacing: 8) {
                             Spacer()
-                            Button("Cancel") {
+                            AppButton(
+                                "Cancel",
+                                isDisabled: !hasParameterChanges || isSaving
+                            ) {
                                 revertParameterChanges()
                             }
-                            .buttonStyle(.appButton(.secondary))
-                            .disabled(!hasParameterChanges || isSaving)
 
-                            Button {
+                            AppButton(
+                                "Save",
+                                variant: .prominent,
+                                isBusy: isSaving,
+                                isDisabled: !hasParameterChanges || isSaving
+                            ) {
                                 showConfirmAlert = true
-                            } label: {
-                                if isSaving {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("Save")
-                                }
                             }
-                            .buttonStyle(.appButton(.primary))
-                            .disabled(!hasParameterChanges || isSaving)
                         }
                     }
 

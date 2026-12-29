@@ -2,12 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum GlassActionVariant {
-    case primary
-    case secondary
-    case destructive
-}
-
 private enum RouterManagementBusyAction: Equatable {
     case reboot
     case reset
@@ -56,11 +50,12 @@ struct RouterManagementView: View {
                             "Reboot Router",
                             detail: "Restart your router. Connected devices will briefly disconnect."
                         ) {
-                            GlassActionButton(
+                            AppButton(
                                 "Reboot",
                                 variant: .destructive,
                                 isBusy: busyAction == .reboot,
-                                isDisabled: busyAction != nil
+                                isDisabled: busyAction != nil,
+                                minWidth: 74
                             ) {
                                 showRebootConfirm = true
                             }
@@ -70,11 +65,12 @@ struct RouterManagementView: View {
                             "Restore Factory Settings",
                             detail: "Erase all router settings and reset to factory defaults."
                         ) {
-                            GlassActionButton(
+                            AppButton(
                                 "Reset",
                                 variant: .destructive,
                                 isBusy: busyAction == .reset,
-                                isDisabled: busyAction != nil
+                                isDisabled: busyAction != nil,
+                                minWidth: 74
                             ) {
                                 showResetConfirm = true
                             }
@@ -84,11 +80,12 @@ struct RouterManagementView: View {
                             "Back Up Configuration",
                             detail: "Download a copy of your current router configuration."
                         ) {
-                            GlassActionButton(
+                            AppButton(
                                 "Backup",
-                                variant: .primary,
+                                variant: .prominent,
                                 isBusy: busyAction == .backup,
-                                isDisabled: busyAction != nil
+                                isDisabled: busyAction != nil,
+                                minWidth: 74
                             ) {
                                 Task { await backupConfiguration() }
                             }
@@ -98,11 +95,12 @@ struct RouterManagementView: View {
                             "Restore Configuration",
                             detail: "Upload a previously saved configuration file to your router."
                         ) {
-                            GlassActionButton(
+                            AppButton(
                                 "Restore",
-                                variant: .primary,
+                                variant: .prominent,
                                 isBusy: busyAction == .restore,
-                                isDisabled: busyAction != nil
+                                isDisabled: busyAction != nil,
+                                minWidth: 74
                             ) {
                                 pickFileForRestore()
                             }
@@ -112,11 +110,12 @@ struct RouterManagementView: View {
                             "Export System Log",
                             detail: "Save the router's system log file to your Mac."
                         ) {
-                            GlassActionButton(
+                            AppButton(
                                 "Export",
-                                variant: .primary,
+                                variant: .prominent,
                                 isBusy: busyAction == .exportLog,
-                                isDisabled: busyAction != nil
+                                isDisabled: busyAction != nil,
+                                minWidth: 74
                             ) {
                                 Task { await exportSystemLog() }
                             }
@@ -126,11 +125,11 @@ struct RouterManagementView: View {
                             "Firmware Upgrade",
                             detail: "Current Firmware Version: \(current.firmwareVersion)"
                         ) {
-                            GlassActionButton(
+                            AppButton(
                                 "Browse…",
-                                variant: .secondary,
                                 isBusy: busyAction == .upgrade,
-                                isDisabled: busyAction != nil
+                                isDisabled: busyAction != nil,
+                                minWidth: 74
                             ) {
                                 pickFileForFirmwareUpgrade()
                             }
@@ -424,91 +423,5 @@ struct RouterManagementView: View {
         successDismissTask?.cancel()
         successDismissTask = nil
         successMessage = nil
-    }
-}
-
-private struct GlassActionButton: View {
-    let title: String
-    let variant: GlassActionVariant
-    var isBusy: Bool = false
-    var isDisabled: Bool = false
-    let action: () -> Void
-
-    init(
-        _ title: String,
-        variant: GlassActionVariant,
-        isBusy: Bool = false,
-        isDisabled: Bool = false,
-        action: @escaping () -> Void
-    ) {
-        self.title = title
-        self.variant = variant
-        self.isBusy = isBusy
-        self.isDisabled = isDisabled
-        self.action = action
-    }
-
-    @ViewBuilder
-    private var buttonLabel: some View {
-        ZStack {
-            Text(title)
-                .opacity(isBusy ? 0 : 1)
-            if isBusy {
-                ProgressView()
-                    .controlSize(.small)
-            }
-        }
-        .frame(minWidth: 74)
-    }
-
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            switch variant {
-            case .primary:
-                Button(action: action) {
-                    buttonLabel
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .disabled(isDisabled)
-            case .secondary:
-                Button(action: action) {
-                    buttonLabel
-                        .foregroundStyle(.primary)
-                }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .disabled(isDisabled)
-            case .destructive:
-                Button(action: action) {
-                    buttonLabel
-                        .foregroundStyle(AppButtonStyle.dangerTint)
-                }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .disabled(isDisabled)
-            }
-        } else {
-            switch variant {
-            case .primary:
-                Button(action: action) {
-                    buttonLabel
-                }
-                .buttonStyle(.appButton(.primary))
-                .disabled(isDisabled)
-            case .secondary:
-                Button(action: action) {
-                    buttonLabel
-                }
-                .buttonStyle(.appButton(.secondary))
-                .disabled(isDisabled)
-            case .destructive:
-                Button(action: action) {
-                    buttonLabel
-                }
-                .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
-                .disabled(isDisabled)
-            }
-        }
     }
 }

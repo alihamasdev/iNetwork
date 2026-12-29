@@ -17,6 +17,7 @@ struct DevicesListView: View {
     @Binding var searchText: String
     let onSelectDevice: (KnownDevice) -> Void
 
+    @State private var devicePendingBlock: KnownDevice?
     @AppStorage("connectedSortColumn") private var sortColumnRaw: String = ConnectedSortColumn.ipAddress.rawValue
     @AppStorage("connectedSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
 
@@ -71,14 +72,12 @@ struct DevicesListView: View {
                             device: device,
                             staticReservation: store.staticIPByMAC[device.macAddress],
                             speedUnit: store.speedUnit,
-                            downloadPresetsKBps: store.downloadLimitPresetsKBps,
-                            uploadPresetsKBps: store.uploadLimitPresetsKBps,
                             onEdit: { onSelectDevice(device.known) },
                             onSetLimit: { down, up in
                                 Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
                             },
                             onToggleBlock: {
-                                Task { await store.quickToggleBlock(device: device.known) }
+                                devicePendingBlock = device.known
                             }
                         )
                     }
@@ -111,6 +110,25 @@ struct DevicesListView: View {
         }
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .alert(
+            "Block “\(devicePendingBlock?.displayName ?? "Device")”?",
+            isPresented: Binding(
+                get: { devicePendingBlock != nil },
+                set: { if !$0 { devicePendingBlock = nil } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) {
+                devicePendingBlock = nil
+            }
+            Button("Block", role: .destructive) {
+                if let target = devicePendingBlock {
+                    Task { await store.quickToggleBlock(device: target) }
+                }
+                devicePendingBlock = nil
+            }
+        } message: {
+            Text("This device will lose internet access until you unblock it.")
+        }
     }
 
     private var connectedTableHeader: some View {
@@ -259,8 +277,6 @@ private struct ConnectedDeviceRowView: View {
     let device: MergedDevice
     let staticReservation: StaticIPReservation?
     let speedUnit: SpeedUnit
-    let downloadPresetsKBps: [Int]
-    let uploadPresetsKBps: [Int]
     let onEdit: () -> Void
     let onSetLimit: (Int, Int) -> Void
     let onToggleBlock: () -> Void
@@ -335,7 +351,7 @@ private struct ConnectedDeviceRowView: View {
             // Column 5: Download Limit Dropdown (Neutral)
             BandwidthLimitSelect(
                 activeLimitKBps: device.activeDownloadLimitKBps,
-                presetsKBps: downloadPresetsKBps,
+                presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
                 onSelectLimit: { newDown in
                     onSetLimit(newDown, device.activeUploadLimitKBps)
@@ -346,7 +362,7 @@ private struct ConnectedDeviceRowView: View {
             // Column 6: Upload Limit Dropdown (Neutral)
             BandwidthLimitSelect(
                 activeLimitKBps: device.activeUploadLimitKBps,
-                presetsKBps: uploadPresetsKBps,
+                presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
                 onSelectLimit: { newUp in
                     onSetLimit(device.activeDownloadLimitKBps, newUp)
@@ -358,6 +374,7 @@ private struct ConnectedDeviceRowView: View {
             DeviceActionsMenu(
                 macAddress: device.macAddress,
                 isBlocked: false,
+                isThisMac: device.isThisMac,
                 onEdit: onEdit,
                 onToggleBlock: onToggleBlock,
                 onForget: nil
@@ -424,8 +441,7 @@ private struct BlockedDeviceRowView: View {
 
             Spacer()
 
-            Button("Unblock", action: onUnblock)
-                .buttonStyle(.appButton(.secondary, size: .small))
+            AppButton("Unblock", size: .small, action: onUnblock)
         }
         .padding(.vertical, 2)
     }
@@ -434,6 +450,7 @@ private struct BlockedDeviceRowView: View {
 struct DeviceActionsMenu: View, Equatable {
     let macAddress: String
     let isBlocked: Bool
+    let isThisMac: Bool
     let canForget: Bool
     let onEdit: () -> Void
     let onToggleBlock: () -> Void
@@ -444,12 +461,14 @@ struct DeviceActionsMenu: View, Equatable {
     init(
         macAddress: String,
         isBlocked: Bool,
+        isThisMac: Bool = false,
         onEdit: @escaping () -> Void,
         onToggleBlock: @escaping () -> Void,
         onForget: (() -> Void)? = nil
     ) {
         self.macAddress = macAddress
         self.isBlocked = isBlocked
+        self.isThisMac = isThisMac
         self.canForget = onForget != nil
         self.onEdit = onEdit
         self.onToggleBlock = onToggleBlock
@@ -459,6 +478,7 @@ struct DeviceActionsMenu: View, Equatable {
     nonisolated static func == (lhs: DeviceActionsMenu, rhs: DeviceActionsMenu) -> Bool {
         lhs.macAddress == rhs.macAddress
             && lhs.isBlocked == rhs.isBlocked
+            && lhs.isThisMac == rhs.isThisMac
             && lhs.canForget == rhs.canForget
     }
 
@@ -468,7 +488,7 @@ struct DeviceActionsMenu: View, Equatable {
 
             if isBlocked {
                 Button("Unblock Internet Access", action: onToggleBlock)
-            } else {
+            } else if !isThisMac {
                 Button(role: .destructive, action: onToggleBlock) {
                     Text("Block Internet Access")
                         .foregroundStyle(.red)
