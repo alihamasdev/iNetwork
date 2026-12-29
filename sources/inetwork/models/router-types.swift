@@ -267,9 +267,187 @@ struct RouterManagementInfo: Sendable, Equatable {
     var isRepeaterMode: Bool
 }
 
+enum InternetConnectionType: String, CaseIterable, Identifiable, Sendable {
+    case pppoe = "pppoe"
+    case pppoe2 = "pppoe2"
+    case staticIP = "static"
+    case dhcp = "dhcp"
+    case pptp = "pptp"
+    case l2tp = "l2tp"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .pppoe: "PPPoE"
+        case .pppoe2: "PPPoE Russia"
+        case .staticIP: "Static IP"
+        case .dhcp: "Dynamic IP"
+        case .pptp: "PPTP/PPTP Russia"
+        case .l2tp: "L2TP/L2TP Russia"
+        }
+    }
+
+    var mtuRange: ClosedRange<Int> {
+        switch self {
+        case .pppoe, .pppoe2: 576...1492
+        case .staticIP, .dhcp: 576...1500
+        case .pptp, .l2tp: 576...1452
+        }
+    }
+
+    var supportsAddressType: Bool {
+        switch self {
+        case .pppoe2, .pptp, .l2tp: true
+        case .pppoe, .staticIP, .dhcp: false
+        }
+    }
+
+    var defaultMTU: String {
+        switch self {
+        case .pppoe, .pppoe2: "1480"
+        case .staticIP, .dhcp: "1500"
+        case .pptp, .l2tp: "1452"
+        }
+    }
+}
+
+enum InternetAddressType: String, CaseIterable, Identifiable, Sendable {
+    case auto = "auto"
+    case manual = "manual"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .auto: "Dynamic IP Address"
+        case .manual: "Static IP Address"
+        }
+    }
+}
+
+struct InternetManualIPSettings: Sendable, Equatable {
+    var ipAddress: String = ""
+    var subnetMask: String = ""
+    var defaultGateway: String = ""
+    var preferredDNS: String = ""
+    var alternateDNS: String = ""
+}
+
+struct InternetProfileConfig: Sendable, Equatable {
+    var serverAddr: String = ""
+    var userName: String = ""
+    var password: String = ""
+    var mtu: String = ""
+    var serverName: String = ""
+    var serviceName: String = ""
+    var ipType: InternetAddressType = .auto
+    var staticIP: InternetManualIPSettings = .init()
+}
+
+struct InternetConnectionStatus: Sendable, Equatable {
+    let statusCode: String
+    let lanWanIPConflict: Bool
+    let newLanIP: String
+
+    enum Tone: Sendable, Equatable {
+        case connected
+        case connecting
+        case error
+    }
+
+    var tone: Tone {
+        guard statusCode.count >= 2 else { return .error }
+        let idx = statusCode.index(statusCode.startIndex, offsetBy: 1)
+        switch statusCode[idx] {
+        case "3": return .connected
+        case "2": return .connecting
+        default: return .error
+        }
+    }
+
+    var messageCode: String {
+        guard statusCode.count >= 7 else { return "" }
+        let start = statusCode.index(statusCode.startIndex, offsetBy: 3)
+        let end = statusCode.index(statusCode.startIndex, offsetBy: 7)
+        return String(statusCode[start..<end])
+    }
+
+    var isCloneMacSuggested: Bool {
+        messageCode == "0205"
+    }
+
+    var message: String {
+        switch messageCode {
+        case "0101", "0201", "0301", "0501", "0601", "0801":
+            "WAN port disconnected! Please connect an Ethernet cable with Internet connectivity to the port."
+        case "0102", "0202", "0302", "0502", "0602", "0802":
+            "Disconnected"
+        case "0103", "0203":
+            "Connecting... Detecting the Internet..."
+        case "0104", "0204":
+            "Connected... Accessing the Internet..."
+        case "0105":
+            "Internet is inaccessible. Please contact your ISP."
+        case "0106", "0206", "0306", "0506", "0606", "0806", "1306":
+            "You can access the Internet."
+        case "0205":
+            "The router has obtained a valid IP address but cannot access the Internet. Try cloning your MAC address, reconfiguring on another computer, or contacting your ISP."
+        case "0207", "1207":
+            "IP conflict! Please change the LAN IP address."
+        case "0208", "0308", "0508", "0608", "0808", "1208", "1308":
+            "Error: No response from the remote server. Please contact your ISP."
+        case "0303", "0503", "0603", "0803", "1303":
+            "Checking the user name and password... Please wait 1-5 minutes."
+        case "0304", "0504", "0604", "0804", "1304":
+            "Dial-up connection succeeded. Accessing the Internet..."
+        case "0305", "0505", "0605", "0805", "1305":
+            "Dial-up connection succeeded but the internet is inaccessible. Please contact your ISP."
+        case "0307", "0507", "0607", "0807", "1307":
+            "Failed! Please confirm your user name and password and try again."
+        case "1102", "1202", "1302":
+            "No bridge in WISP mode."
+        case "1103", "1203":
+            "Bridging in WISP mode..."
+        case "1104", "1204":
+            "Bridged successfully in WISP mode. Accessing the internet..."
+        case "1105":
+            "Internet is inaccessible. Please contact your ISP."
+        case "1106", "1206":
+            "Connected! You can access the Internet."
+        case "1107", "1209", "1309", "2107", "2209", "2309":
+            "The WiFi password of the upstream device is incorrect."
+        case "1205":
+            "An IP address is obtained but the internet is inaccessible. Please contact your ISP."
+        case "2102", "2202", "2302":
+            "No bridge in Universal Repeater mode."
+        case "2103", "2203", "2303":
+            "Bridging in Universal Repeater mode..."
+        case "2104", "2204", "2304":
+            "Bridged successfully in Universal Repeater mode."
+        default:
+            statusCode.isEmpty ? "Unknown" : "Status code: \(statusCode)"
+        }
+    }
+}
+
+struct InternetSettingsSnapshot: Sendable, Equatable {
+    var activeWanType: InternetConnectionType
+    var profiles: [InternetConnectionType: InternetProfileConfig]
+    var lanIP: String
+    var lanMask: String
+    var hostMAC: String
+    var connectionStatus: InternetConnectionStatus
+
+    func profile(for type: InternetConnectionType) -> InternetProfileConfig {
+        profiles[type] ?? InternetProfileConfig(mtu: type.defaultMTU)
+    }
+}
+
 enum RouterError: LocalizedError, Sendable {
     case invalidHost(String)
     case unreachable(host: String, underlying: String)
+    case quickSetupRequired(setupURL: URL)
     case authenticationRequired
     case authenticationFailed
     case invalidResponse(endpoint: String)
@@ -281,6 +459,8 @@ enum RouterError: LocalizedError, Sendable {
             "“\(host)” is not a valid router address. Enter an IP like 192.168.0.1 and try again."
         case .unreachable(let host, _):
             "Couldn’t reach your router at \(host). Your saved device names are safe—check that this Mac is connected to your Tenda Wi-Fi and try again."
+        case .quickSetupRequired:
+            "Your router hasn’t completed initial setup yet. Finish the Quick Setup page in your browser to continue."
         case .authenticationRequired:
             "Your router requires an admin password. Enter it in Router Settings → Connection to resume live monitoring."
         case .authenticationFailed:

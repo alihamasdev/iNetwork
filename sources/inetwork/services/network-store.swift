@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Network
 import Observation
@@ -133,6 +134,8 @@ final class NetworkStore {
     private(set) var isWindowOpen: Bool = true
     private(set) var activeDestination: SidebarDestination = .status
     var requiresAdminPasswordPrompt: Bool = false
+    var quickSetupURL: URL?
+    private var didAutoOpenQuickSetupForURL: URL?
 
     private(set) var overview: RouterOverview = .empty
     private(set) var liveDevicesByMAC: [String: LiveDevice] = [:]
@@ -213,6 +216,8 @@ final class NetworkStore {
 
     private func applyCachedCompatibility(forHost host: String, gatewayMAC: String?) {
         consecutiveFailureCount = 0
+        quickSetupURL = nil
+        didAutoOpenQuickSetupForURL = nil
         guard let mac = gatewayMAC, let cached = RouterCompatibilityCache.load(mac: mac) else {
             isCurrentGatewayVerifiedSupported = false
             compatibility = .supportedTenda
@@ -243,6 +248,8 @@ final class NetworkStore {
         currentGatewayMAC = mac
         isCurrentGatewayVerifiedSupported = true
         consecutiveFailureCount = 0
+        quickSetupURL = nil
+        didAutoOpenQuickSetupForURL = nil
         compatibility = .supportedTenda
         connectionError = nil
         processStatusSnapshot(snapshot)
@@ -266,6 +273,8 @@ final class NetworkStore {
             currentGatewayMAC = nil
             isCurrentGatewayVerifiedSupported = false
             consecutiveFailureCount = 0
+            quickSetupURL = nil
+            didAutoOpenQuickSetupForURL = nil
             overview = .empty
             liveDevicesByMAC.removeAll()
             return
@@ -328,6 +337,8 @@ final class NetworkStore {
             currentGatewayMAC = mac
             isCurrentGatewayVerifiedSupported = true
             consecutiveFailureCount = 0
+            quickSetupURL = nil
+            didAutoOpenQuickSetupForURL = nil
             compatibility = .supportedTenda
             connectionError = nil
             if let mac {
@@ -392,6 +403,8 @@ final class NetworkStore {
         }
 
         requiresAdminPasswordPrompt = false
+        quickSetupURL = nil
+        didAutoOpenQuickSetupForURL = nil
         hasCompletedInitialPoll = false
         hasLoadedInitialStaticIPs = false
         previousOnlineMACs.removeAll()
@@ -696,6 +709,8 @@ final class NetworkStore {
 
     private func markConnectedIfNeeded() {
         consecutiveFailureCount = 0
+        quickSetupURL = nil
+        didAutoOpenQuickSetupForURL = nil
         if wasDisconnected {
             wasDisconnected = false
             recordEvent(type: .connectionRestored, message: "Reconnected to router at \(routerHost).")
@@ -736,6 +751,16 @@ final class NetworkStore {
         }
 
         if let routerError = error as? RouterError {
+            if case .quickSetupRequired(let setupURL) = routerError {
+                compatibility = .supportedTenda
+                requiresAdminPasswordPrompt = false
+                quickSetupURL = setupURL
+                if didAutoOpenQuickSetupForURL != setupURL {
+                    didAutoOpenQuickSetupForURL = setupURL
+                    NSWorkspace.shared.open(setupURL)
+                }
+                return
+            }
             if case .authenticationRequired = routerError {
                 compatibility = .supportedTenda
                 requiresAdminPasswordPrompt = true

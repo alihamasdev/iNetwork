@@ -258,6 +258,174 @@ actor TendaRouterAdapter: RouterAdapter {
         )
     }
 
+    func fetchInternetSettings() async throws -> InternetSettingsSnapshot {
+        let data = try await performGET(
+            path: "/goform/getWAN",
+            modules: "lanCfg,wanBasicCfg,wanAdvCfg,internetStatus"
+        )
+        guard let payload = try? JSONDecoder().decode(TendaWanResponse.self, from: data) else {
+            throw RouterError.invalidResponse(endpoint: "getWAN")
+        }
+
+        let basic = payload.wanBasicCfg
+        let activeType = InternetConnectionType(rawValue: (basic?.wanType ?? "dhcp").lowercased()) ?? .dhcp
+
+        var profiles: [InternetConnectionType: InternetProfileConfig] = [:]
+
+        profiles[.pppoe] = InternetProfileConfig(
+            userName: basic?.pppoe?.wanPPPoEUser ?? "",
+            password: basic?.pppoe?.wanPPPoEPwd ?? "",
+            mtu: basic?.pppoe?.wanMtu ?? InternetConnectionType.pppoe.defaultMTU,
+            serverName: basic?.pppoe?.wanServerName ?? "",
+            serviceName: basic?.pppoe?.wanServiceName ?? ""
+        )
+
+        profiles[.pppoe2] = InternetProfileConfig(
+            userName: basic?.pppoe2?.wanPPPoEUser ?? "",
+            password: basic?.pppoe2?.wanPPPoEPwd ?? "",
+            mtu: basic?.pppoe2?.wanMtu ?? InternetConnectionType.pppoe2.defaultMTU,
+            serverName: basic?.pppoe2?.wanServerName ?? "",
+            serviceName: basic?.pppoe2?.wanServiceName ?? "",
+            ipType: InternetAddressType(rawValue: (basic?.pppoe2?.ipType ?? "auto").lowercased()) ?? .auto,
+            staticIP: InternetManualIPSettings(
+                ipAddress: basic?.pppoe2?.manualIp ?? "",
+                subnetMask: basic?.pppoe2?.manualMask ?? "",
+                defaultGateway: basic?.pppoe2?.manualGateway ?? "",
+                preferredDNS: basic?.pppoe2?.manualPrimaryDns ?? "",
+                alternateDNS: basic?.pppoe2?.manualSecondaryDns ?? ""
+            )
+        )
+
+        profiles[.staticIP] = InternetProfileConfig(
+            mtu: basic?.staticConfig?.wanMtu ?? InternetConnectionType.staticIP.defaultMTU,
+            staticIP: InternetManualIPSettings(
+                ipAddress: basic?.staticConfig?.wanIP ?? basic?.wanIP ?? "",
+                subnetMask: basic?.staticConfig?.wanMask ?? basic?.wanMask ?? "",
+                defaultGateway: basic?.staticConfig?.wanGateway ?? basic?.wanGateway ?? "",
+                preferredDNS: basic?.staticConfig?.wanDns1 ?? basic?.wanDns1 ?? "",
+                alternateDNS: basic?.staticConfig?.wanDns2 ?? basic?.wanDns2 ?? ""
+            )
+        )
+
+        profiles[.dhcp] = InternetProfileConfig(
+            mtu: basic?.dhcp?.wanMtu ?? InternetConnectionType.dhcp.defaultMTU
+        )
+
+        profiles[.pptp] = InternetProfileConfig(
+            serverAddr: basic?.pptp?.pptpServerAddr ?? "",
+            userName: basic?.pptp?.pptpUserName ?? "",
+            password: basic?.pptp?.pptpUserPassword ?? "",
+            mtu: basic?.pptp?.wanMtu ?? InternetConnectionType.pptp.defaultMTU,
+            ipType: InternetAddressType(rawValue: (basic?.pptp?.ipType ?? "auto").lowercased()) ?? .auto,
+            staticIP: InternetManualIPSettings(
+                ipAddress: basic?.pptp?.manualIp ?? "",
+                subnetMask: basic?.pptp?.manualMask ?? "",
+                defaultGateway: basic?.pptp?.manualGateway ?? "",
+                preferredDNS: basic?.pptp?.manualPrimaryDns ?? "",
+                alternateDNS: basic?.pptp?.manualSecondaryDns ?? ""
+            )
+        )
+
+        profiles[.l2tp] = InternetProfileConfig(
+            serverAddr: basic?.l2tp?.l2tpServerAddr ?? "",
+            userName: basic?.l2tp?.l2tpUserName ?? "",
+            password: basic?.l2tp?.l2tpUserPassword ?? "",
+            mtu: basic?.l2tp?.wanMtu ?? InternetConnectionType.l2tp.defaultMTU,
+            ipType: InternetAddressType(rawValue: (basic?.l2tp?.ipType ?? "auto").lowercased()) ?? .auto,
+            staticIP: InternetManualIPSettings(
+                ipAddress: basic?.l2tp?.manualIp ?? "",
+                subnetMask: basic?.l2tp?.manualMask ?? "",
+                defaultGateway: basic?.l2tp?.manualGateway ?? "",
+                preferredDNS: basic?.l2tp?.manualPrimaryDns ?? "",
+                alternateDNS: basic?.l2tp?.manualSecondaryDns ?? ""
+            )
+        )
+
+        let status = InternetConnectionStatus(
+            statusCode: payload.internetStatus?.wanConnectStatus ?? "",
+            lanWanIPConflict: (payload.internetStatus?.lanWanIPConflict ?? "false").lowercased() == "true",
+            newLanIP: payload.internetStatus?.newLanIP ?? ""
+        )
+
+        return InternetSettingsSnapshot(
+            activeWanType: activeType,
+            profiles: profiles,
+            lanIP: payload.lanCfg?.lanIP ?? host,
+            lanMask: payload.lanCfg?.lanMask ?? "255.255.255.0",
+            hostMAC: payload.wanAdvCfg?.macHost ?? "",
+            connectionStatus: status
+        )
+    }
+
+    func fetchInternetConnectionStatus() async throws -> InternetConnectionStatus {
+        let data = try await performGET(
+            path: "/goform/getWAN",
+            modules: "internetStatus"
+        )
+        guard let payload = try? JSONDecoder().decode(TendaWanResponse.self, from: data) else {
+            throw RouterError.invalidResponse(endpoint: "getWAN")
+        }
+        return InternetConnectionStatus(
+            statusCode: payload.internetStatus?.wanConnectStatus ?? "",
+            lanWanIPConflict: (payload.internetStatus?.lanWanIPConflict ?? "false").lowercased() == "true",
+            newLanIP: payload.internetStatus?.newLanIP ?? ""
+        )
+    }
+
+    func updateInternetSettings(type: InternetConnectionType, profile: InternetProfileConfig) async throws {
+        let ipTypeValue = type.supportsAddressType ? profile.ipType.rawValue : "auto"
+        let isStaticMode = type == .staticIP
+        let isManualMode = type.supportsAddressType && profile.ipType == .manual
+
+        let fields: [(String, String)] = [
+            ("module1", "wanBasicCfg"),
+            ("wanType", type.rawValue),
+            ("ipType", ipTypeValue),
+            ("wanPPPoEUser", (type == .pppoe || type == .pppoe2) ? profile.userName : ""),
+            ("wanPPPoEPwd", (type == .pppoe || type == .pppoe2) ? profile.password : ""),
+            ("wanIP", isStaticMode ? profile.staticIP.ipAddress : ""),
+            ("wanMask", isStaticMode ? profile.staticIP.subnetMask : ""),
+            ("wanGateway", isStaticMode ? profile.staticIP.defaultGateway : ""),
+            ("wanDns1", isStaticMode ? profile.staticIP.preferredDNS : ""),
+            ("wanDns2", isStaticMode ? profile.staticIP.alternateDNS : ""),
+            ("pptpServerAddr", type == .pptp ? profile.serverAddr : ""),
+            ("pptpUserName", type == .pptp ? profile.userName : ""),
+            ("pptpUserPassword", type == .pptp ? profile.password : ""),
+            ("l2tpServerAddr", type == .l2tp ? profile.serverAddr : ""),
+            ("l2tpUserName", type == .l2tp ? profile.userName : ""),
+            ("l2tpUserPassword", type == .l2tp ? profile.password : ""),
+            ("wanMtu", profile.mtu.trimmingCharacters(in: .whitespacesAndNewlines)),
+            ("wanServerName", (type == .pppoe || type == .pppoe2) ? profile.serverName : ""),
+            ("wanServiceName", (type == .pppoe || type == .pppoe2) ? profile.serviceName : ""),
+            ("manualIp", isManualMode ? profile.staticIP.ipAddress : ""),
+            ("manualMask", isManualMode ? profile.staticIP.subnetMask : ""),
+            ("manualGateway", isManualMode ? profile.staticIP.defaultGateway : ""),
+            ("manualPrimaryDns", isManualMode ? profile.staticIP.preferredDNS : ""),
+            ("manualSecondaryDns", isManualMode ? profile.staticIP.alternateDNS : "")
+        ]
+
+        let responseData = try await performPOST(path: "/goform/setWAN", fields: fields)
+        if let text = String(data: responseData, encoding: .utf8),
+           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
+            throw RouterError.saveFailed(action: "update internet settings", reason: "router returned \(text.prefix(80))")
+        }
+    }
+
+    func cloneHostMAC(_ macAddress: String) async throws {
+        let responseData = try await performPOST(
+            path: "/goform/setMacClone",
+            fields: [
+                ("module1", "wanAdvCfg"),
+                ("macClone", "clone"),
+                ("wanMAC", macAddress)
+            ]
+        )
+        if let text = String(data: responseData, encoding: .utf8),
+           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") {
+            throw RouterError.saveFailed(action: "clone MAC address", reason: "router returned \(text.prefix(80))")
+        }
+    }
+
     func fetchStaticIPs() async throws -> StaticIPSnapshot {
         let data = try await performGET(
             path: "/goform/getNAT",
@@ -570,6 +738,10 @@ actor TendaRouterAdapter: RouterAdapter {
             throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
         }
 
+        if let setupURL = quickSetupURL(from: response, data: data, base: base) {
+            throw RouterError.quickSetupRequired(setupURL: setupURL)
+        }
+
         if let http = response as? HTTPURLResponse, (http.statusCode == 302 || http.statusCode == 401) {
             if retryAuth, let pwd = password, !pwd.isEmpty {
                 try await authenticateIfNeeded()
@@ -614,6 +786,10 @@ actor TendaRouterAdapter: RouterAdapter {
             throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
         }
 
+        if let setupURL = quickSetupURL(from: response, data: data, base: base) {
+            throw RouterError.quickSetupRequired(setupURL: setupURL)
+        }
+
         if let http = response as? HTTPURLResponse, http.statusCode == 401 {
             if retryAuth, let pwd = password, !pwd.isEmpty {
                 try await authenticateIfNeeded()
@@ -646,6 +822,10 @@ actor TendaRouterAdapter: RouterAdapter {
             throw CancellationError()
         } catch {
             throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
+        }
+
+        if let setupURL = quickSetupURL(from: response, data: data, base: base) {
+            throw RouterError.quickSetupRequired(setupURL: setupURL)
         }
 
         if let http = response as? HTTPURLResponse, (http.statusCode == 302 || http.statusCode == 401) {
@@ -741,6 +921,33 @@ actor TendaRouterAdapter: RouterAdapter {
         }
     }
 
+    private func quickSetupURL(from response: URLResponse, data: Data, base: String) -> URL? {
+        let fallbackURL = URL(string: "\(base)/quickset.html")
+
+        if let http = response as? HTTPURLResponse {
+            if let location = http.value(forHTTPHeaderField: "Location"),
+               location.lowercased().contains("quickset") {
+                if let resolved = URL(string: location, relativeTo: URL(string: base))?.absoluteURL {
+                    return resolved
+                }
+                return fallbackURL
+            }
+            if let finalURL = http.url, finalURL.path.lowercased().contains("quickset") {
+                return finalURL
+            }
+        } else if let finalURL = response.url, finalURL.path.lowercased().contains("quickset") {
+            return finalURL
+        }
+
+        // Handle HTML meta-refresh / JS redirects to quickset.html returned with 200 OK.
+        if let preview = String(data: data.prefix(512), encoding: .utf8),
+           preview.lowercased().contains("quickset.html") {
+            return fallbackURL
+        }
+
+        return nil
+    }
+
     private func formEncode(_ fields: [(String, String)]) -> String {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&+=?")
@@ -801,6 +1008,8 @@ private struct TendaStatusResponse: Decodable {
 
 private struct TendaInternetStatus: Decodable {
     let wanConnectStatus: String?
+    let newLanIP: String?
+    let lanWanIPConflict: String?
 }
 
 private struct TendaDeviceStats: Decodable {
@@ -868,6 +1077,7 @@ private struct TendaWanResponse: Decodable {
     let lanCfg: TendaLanCfg?
     let wanBasicCfg: TendaWanBasicCfg?
     let wanAdvCfg: TendaWanAdvCfg?
+    let internetStatus: TendaInternetStatus?
 }
 
 private struct TendaLanCfg: Decodable {
@@ -887,11 +1097,75 @@ private struct TendaWanBasicCfg: Decodable {
     let wanGateway: String?
     let wanDns1: String?
     let wanDns2: String?
+    let staticConfig: TendaWanStaticCfg?
+    let dhcp: TendaWanDhcpCfg?
+    let pppoe: TendaWanPPPoECfg?
+    let pppoe2: TendaWanPPPoE2Cfg?
+    let pptp: TendaWanTunnelCfg?
+    let l2tp: TendaWanTunnelCfg?
+
+    enum CodingKeys: String, CodingKey {
+        case wanType, wanIP, wanMask, wanGateway, wanDns1, wanDns2
+        case staticConfig = "static"
+        case dhcp, pppoe, pppoe2, pptp, l2tp
+    }
+}
+
+private struct TendaWanStaticCfg: Decodable {
+    let wanIP: String?
+    let wanMask: String?
+    let wanGateway: String?
+    let wanDns1: String?
+    let wanDns2: String?
+    let wanMtu: String?
+}
+
+private struct TendaWanDhcpCfg: Decodable {
+    let wanMtu: String?
+}
+
+private struct TendaWanPPPoECfg: Decodable {
+    let wanPPPoEUser: String?
+    let wanPPPoEPwd: String?
+    let wanMtu: String?
+    let wanServiceName: String?
+    let wanServerName: String?
+}
+
+private struct TendaWanPPPoE2Cfg: Decodable {
+    let wanPPPoEUser: String?
+    let wanPPPoEPwd: String?
+    let wanMtu: String?
+    let wanServiceName: String?
+    let wanServerName: String?
+    let ipType: String?
+    let manualIp: String?
+    let manualMask: String?
+    let manualGateway: String?
+    let manualPrimaryDns: String?
+    let manualSecondaryDns: String?
+}
+
+private struct TendaWanTunnelCfg: Decodable {
+    let pptpServerAddr: String?
+    let pptpUserName: String?
+    let pptpUserPassword: String?
+    let l2tpServerAddr: String?
+    let l2tpUserName: String?
+    let l2tpUserPassword: String?
+    let wanMtu: String?
+    let ipType: String?
+    let manualIp: String?
+    let manualMask: String?
+    let manualGateway: String?
+    let manualPrimaryDns: String?
+    let manualSecondaryDns: String?
 }
 
 private struct TendaWanAdvCfg: Decodable {
     let wanMTU: String?
     let wanMTUCurrent: String?
+    let macHost: String?
 }
 
 private struct TendaLoginAuthResponse: Decodable {

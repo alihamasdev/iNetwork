@@ -9,8 +9,9 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case savedDevices = "Saved Devices"
     case staticIP = "Static IP"
     case portForwarding = "Port Forwarding"
-    case wireless = "Wireless"
     case remoteAccess = "Remote Access"
+    case wireless = "Wireless"
+    case internet = "Internet"
     case routerManagement = "Administration"
     case settings = "Settings"
 
@@ -20,7 +21,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         [
             [.status, .devices, .currentUsage],
             [.staticIP, .portForwarding, .remoteAccess],
-            [.wireless, .routerManagement]
+            [.wireless, .internet, .routerManagement]
         ]
     }
 
@@ -33,6 +34,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .staticIP: "pin.fill"
         case .portForwarding: "arrow.left.arrow.right"
         case .wireless: "wifi"
+        case .internet: "cloud.fill"
         case .remoteAccess: "globe"
         case .routerManagement: "wrench.and.screwdriver.fill"
         case .settings: "gearshape"
@@ -48,6 +50,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .staticIP: .indigo
         case .portForwarding: .teal
         case .wireless: .orange
+        case .internet: .mint
         case .remoteAccess: .cyan
         case .routerManagement: .gray
         case .settings: nil
@@ -241,6 +244,8 @@ struct MainDetailView: View {
                     )
                 case .wireless:
                     WifiSettingsView()
+                case .internet:
+                    InternetSettingsView()
                 case .remoteAccess:
                     RemoteAccessView()
                 case .routerManagement:
@@ -266,6 +271,55 @@ struct MainDetailView: View {
         )) {
             adminPasswordSheet
         }
+        .sheet(isPresented: Binding(
+            get: { store.quickSetupURL != nil },
+            set: { if !$0 { store.quickSetupURL = nil } }
+        )) {
+            quickSetupSheet
+        }
+    }
+
+    private var quickSetupSheet: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                Image(systemName: "safari.fill")
+                    .font(.title2)
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Router Setup Required")
+                        .font(.headline)
+                    Text("Your router at \(store.routerHost) hasn’t finished initial setup. We opened Quick Setup in your browser—complete it there, then come back to iNetwork.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack {
+                Button("Quit") {
+                    NSApp.terminate(nil)
+                }
+                .buttonStyle(.appButton(.secondary))
+
+                Spacer()
+
+                if let url = store.quickSetupURL {
+                    Button("Open Setup Page") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    .buttonStyle(.appButton(.secondary))
+                }
+
+                Button("Retry") {
+                    Task { await store.refreshNow() }
+                }
+                .buttonStyle(.appButton(.primary))
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .interactiveDismissDisabled(true)
     }
 
     private var adminPasswordSheet: some View {
