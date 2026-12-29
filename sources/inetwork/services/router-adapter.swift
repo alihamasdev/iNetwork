@@ -37,6 +37,13 @@ protocol RouterAdapter: Sendable {
     func updatePortForwardingRules(_ rules: [PortForwardingRule]) async throws
     func fetchRemoteAccessSettings() async throws -> RemoteAccessSettings
     func updateRemoteAccessSettings(_ settings: RemoteAccessSettings) async throws
+    func fetchRouterManagementInfo() async throws -> RouterManagementInfo
+    func updateAutoMaintenance(isEnabled: Bool) async throws
     func fetchHasLoginPassword() async throws -> Bool
     func rebootRouter() async throws
+    func factoryResetRouter() async throws
+    func downloadConfigurationBackup() async throws -> Data
+    func uploadConfigurationRestore(fileData: Data, filename: String) async throws
+    func downloadSystemLog() async throws -> Data
+    func uploadFirmwareUpgrade(fileData: Data, filename: String) async throws
 }

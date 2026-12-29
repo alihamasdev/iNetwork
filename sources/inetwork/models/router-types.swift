@@ -261,6 +261,12 @@ struct RemoteAccessSettings: Sendable, Equatable {
     var wanIP: String
 }
 
+struct RouterManagementInfo: Sendable, Equatable {
+    var firmwareVersion: String
+    var autoMaintenanceEnabled: Bool
+    var isRepeaterMode: Bool
+}
+
 enum RouterError: LocalizedError, Sendable {
     case invalidHost(String)
     case unreachable(host: String, underlying: String)

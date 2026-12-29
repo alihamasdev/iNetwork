@@ -11,12 +11,17 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case portForwarding = "Port Forwarding"
     case wireless = "Wireless"
     case remoteAccess = "Remote Access"
+    case routerManagement = "Administration"
     case settings = "Settings"
 
     var id: String { rawValue }
 
-    static var primaryRoutes: [SidebarDestination] {
-        [.status, .devices, .currentUsage, .staticIP, .portForwarding, .wireless, .remoteAccess]
+    static var routeGroups: [[SidebarDestination]] {
+        [
+            [.status, .devices, .currentUsage],
+            [.staticIP, .portForwarding, .remoteAccess],
+            [.wireless, .routerManagement]
+        ]
     }
 
     var symbolName: String {
@@ -29,6 +34,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .portForwarding: "arrow.left.arrow.right"
         case .wireless: "wifi"
         case .remoteAccess: "globe"
+        case .routerManagement: "wrench.and.screwdriver.fill"
         case .settings: "gearshape"
         }
     }
@@ -43,6 +49,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .portForwarding: .teal
         case .wireless: .orange
         case .remoteAccess: .cyan
+        case .routerManagement: .gray
         case .settings: nil
         }
     }
@@ -118,10 +125,14 @@ struct SidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             List(selection: sidebarSelection) {
-                ForEach(SidebarDestination.primaryRoutes, id: \.self) { route in
-                    SidebarRowContent(route: route)
-                        .tag(route)
-                        .badge(route == .devices ? store.overview.onlineCount : 0)
+                ForEach(Array(SidebarDestination.routeGroups.enumerated()), id: \.offset) { _, group in
+                    Section {
+                        ForEach(group, id: \.self) { route in
+                            SidebarRowContent(route: route)
+                                .tag(route)
+                                .badge(route == .devices ? store.overview.onlineCount : 0)
+                        }
+                    }
                 }
             }
             .listStyle(.sidebar)
@@ -232,6 +243,8 @@ struct MainDetailView: View {
                     WifiSettingsView()
                 case .remoteAccess:
                     RemoteAccessView()
+                case .routerManagement:
+                    RouterManagementView()
                 case .settings:
                     SettingsView()
                 }

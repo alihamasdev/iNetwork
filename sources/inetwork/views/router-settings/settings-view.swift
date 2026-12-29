@@ -3,10 +3,6 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(NetworkStore.self) private var store
 
-    @State private var showRebootConfirm = false
-    @State private var feedbackMessage: String?
-    @State private var errorMessage: String?
-
     private let backgroundIntervalOptions: [(title: String, value: Int)] = [
         ("30 seconds", 30),
         ("60 seconds", 60),
@@ -121,58 +117,10 @@ struct SettingsView: View {
                         )
                     )
                 }
-
-                SettingsRow("Reboot Router") {
-                    if #available(macOS 26.0, *) {
-                        Button {
-                            showRebootConfirm = true
-                        } label: {
-                            Text("Reboot Router")
-                                .foregroundStyle(AppButtonStyle.dangerTint)
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.large)
-                    } else {
-                        Button("Reboot Router") {
-                            showRebootConfirm = true
-                        }
-                        .buttonStyle(.appButton(.secondary, tint: AppButtonStyle.dangerTint))
-                    }
-                }
-            }
-
-            if let feedbackMessage {
-                Section {
-                    Label(feedbackMessage, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
-            }
-
-            if let errorMessage {
-                Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                }
             }
         }
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .alert("Reboot Tenda Router?", isPresented: $showRebootConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Reboot Now", role: .destructive) {
-                Task {
-                    do {
-                        try await store.rebootRouter()
-                        feedbackMessage = "Reboot command sent."
-                        errorMessage = nil
-                    } catch {
-                        errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    }
-                }
-            }
-        } message: {
-            Text("All connected devices will temporarily lose Wi-Fi while the router restarts.")
-        }
     }
 }
 

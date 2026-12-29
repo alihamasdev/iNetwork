@@ -417,6 +417,42 @@ actor TendaRouterAdapter: RouterAdapter {
         }
     }
 
+    func fetchRouterManagementInfo() async throws -> RouterManagementInfo {
+        let data = try await performGET(
+            path: "/goform/getSysTools",
+            modules: "softWare,wifiRelay"
+        )
+        guard let payload = try? JSONDecoder().decode(TendaSoftwareResponse.self, from: data) else {
+            throw RouterError.invalidResponse(endpoint: "getSysTools")
+        }
+
+        let version = (payload.softWare?.softVersion ?? "Unknown").trimmingCharacters(in: .whitespacesAndNewlines)
+        let autoMaint = (payload.softWare?.autoMaintenanceEn ?? "false").lowercased() == "true"
+        let relayType = (payload.wifiRelay?.wifiRelayType ?? "disabled").lowercased()
+        let isRepeater = relayType != "wisp" && relayType != "disabled"
+
+        return RouterManagementInfo(
+            firmwareVersion: version.isEmpty ? "Unknown" : version,
+            autoMaintenanceEnabled: autoMaint,
+            isRepeaterMode: isRepeater
+        )
+    }
+
+    func updateAutoMaintenance(isEnabled: Bool) async throws {
+        let responseData = try await performPOST(
+            path: "/goform/setSysTools",
+            fields: [
+                ("module1", "softWare"),
+                ("autoMaintenanceEn", isEnabled ? "true" : "false")
+            ]
+        )
+
+        if let text = String(data: responseData, encoding: .utf8),
+           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
+            throw RouterError.saveFailed(action: "update automatic maintenance", reason: "router returned \(text.prefix(80))")
+        }
+    }
+
     func fetchHasLoginPassword() async throws -> Bool {
         let data = try await performGET(
             path: "/goform/getSysTools",
@@ -436,6 +472,48 @@ actor TendaRouterAdapter: RouterAdapter {
                 ("action", "reboot")
             ]
         )
+    }
+
+    func factoryResetRouter() async throws {
+        let responseData = try await performPOST(
+            path: "/goform/sysRestore",
+            fields: [
+                ("module1", "sysOperate"),
+                ("action", "restore")
+            ]
+        )
+        if let text = String(data: responseData, encoding: .utf8),
+           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
+            throw RouterError.saveFailed(action: "restore factory settings", reason: "router returned \(text.prefix(80))")
+        }
+    }
+
+    func downloadConfigurationBackup() async throws -> Data {
+        try await performRawGET(path: "/cgi-bin/DownloadCfg/RouterCfm.cfg")
+    }
+
+    func uploadConfigurationRestore(fileData: Data, filename: String) async throws {
+        let responseData = try await performMultipartUpload(
+            path: "/cgi-bin/UploadCfg",
+            fieldName: "inportFile",
+            filename: filename,
+            fileData: fileData
+        )
+        try validateUploadResponse(responseData, action: "restore configuration")
+    }
+
+    func downloadSystemLog() async throws -> Data {
+        try await performRawGET(path: "/cgi-bin/DownloadSyslog/RouterSystem.log")
+    }
+
+    func uploadFirmwareUpgrade(fileData: Data, filename: String) async throws {
+        let responseData = try await performMultipartUpload(
+            path: "/cgi-bin/upgrade",
+            fieldName: "upgradeFile",
+            filename: filename,
+            fileData: fileData
+        )
+        try validateUploadResponse(responseData, action: "upgrade firmware")
     }
 
     // MARK: - HTTP Helpers
@@ -545,6 +623,122 @@ actor TendaRouterAdapter: RouterAdapter {
         }
 
         return data
+    }
+
+    private func performRawGET(path: String, retryAuth: Bool = true) async throws -> Data {
+        let base = try baseURL()
+        let random = String(format: "%.6f", Double.random(in: 0..<1))
+        guard let url = URL(string: "\(base)\(path)?\(random)") else {
+            throw RouterError.invalidHost(host)
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
+        }
+
+        if let http = response as? HTTPURLResponse, (http.statusCode == 302 || http.statusCode == 401) {
+            if retryAuth, let pwd = password, !pwd.isEmpty {
+                try await authenticateIfNeeded()
+                return try await performRawGET(path: path, retryAuth: false)
+            }
+            throw RouterError.authenticationRequired
+        }
+
+        if let text = String(data: data.prefix(64), encoding: .utf8),
+           text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("<!doctype") ||
+           text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("<html") {
+            if retryAuth, let pwd = password, !pwd.isEmpty {
+                try await authenticateIfNeeded()
+                return try await performRawGET(path: path, retryAuth: false)
+            }
+            throw RouterError.authenticationRequired
+        }
+
+        return data
+    }
+
+    private func performMultipartUpload(
+        path: String,
+        fieldName: String,
+        filename: String,
+        fileData: Data,
+        retryAuth: Bool = true
+    ) async throws -> Data {
+        let base = try baseURL()
+        guard let url = URL(string: "\(base)\(path)") else {
+            throw RouterError.invalidHost(host)
+        }
+
+        let boundary = "----iNetworkBoundary\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        var body = Data()
+        let safeFilename = filename.replacingOccurrences(of: "\"", with: "_")
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"\(fieldName)\"; filename=\"\(safeFilename)\"\r\n".utf8))
+        body.append(Data("Content-Type: application/octet-stream\r\n\r\n".utf8))
+        body.append(fileData)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 45
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw RouterError.unreachable(host: host, underlying: error.localizedDescription)
+        }
+
+        if let http = response as? HTTPURLResponse, (http.statusCode == 302 || http.statusCode == 401) {
+            if retryAuth, let pwd = password, !pwd.isEmpty {
+                try await authenticateIfNeeded()
+                return try await performMultipartUpload(
+                    path: path,
+                    fieldName: fieldName,
+                    filename: filename,
+                    fileData: fileData,
+                    retryAuth: false
+                )
+            }
+            throw RouterError.authenticationRequired
+        }
+
+        return data
+    }
+
+    private func validateUploadResponse(_ data: Data, action: String) throws {
+        guard let text = String(data: data, encoding: .utf8) else { return }
+        if text.contains("\"errCode\":\"201\"") || text.contains("\"errCode\":201") {
+            throw RouterError.saveFailed(action: action, reason: "invalid or incompatible file")
+        }
+        if text.contains("\"errCode\":\"202\"") || text.contains("\"errCode\":202") {
+            throw RouterError.saveFailed(action: action, reason: "router rejected the uploaded file")
+        }
+        if text.contains("\"errCode\":\"203\"") || text.contains("\"errCode\":203") {
+            throw RouterError.saveFailed(action: action, reason: "firmware file size is too large")
+        }
+        if text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
+            throw RouterError.saveFailed(action: action, reason: "router returned \(text.prefix(80))")
+        }
     }
 
     private func formEncode(_ fields: [(String, String)]) -> String {
@@ -718,6 +912,20 @@ private struct TendaRemoteWeb: Decodable {
     let remoteWebType: String?
     let remoteWebIP: String?
     let remoteWebPort: String?
+}
+
+private struct TendaSoftwareResponse: Decodable {
+    let softWare: TendaSoftWare?
+    let wifiRelay: TendaWifiRelay?
+}
+
+private struct TendaSoftWare: Decodable {
+    let softVersion: String?
+    let autoMaintenanceEn: String?
+}
+
+private struct TendaWifiRelay: Decodable {
+    let wifiRelayType: String?
 }
 
 private struct TendaNatResponse: Decodable {
