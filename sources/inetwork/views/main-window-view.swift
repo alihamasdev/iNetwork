@@ -10,12 +10,13 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case staticIP = "Static IP"
     case portForwarding = "Port Forwarding"
     case wireless = "Wireless"
+    case remoteAccess = "Remote Access"
     case settings = "Settings"
 
     var id: String { rawValue }
 
     static var primaryRoutes: [SidebarDestination] {
-        [.status, .devices, .currentUsage, .staticIP, .portForwarding, .wireless]
+        [.status, .devices, .currentUsage, .staticIP, .portForwarding, .wireless, .remoteAccess]
     }
 
     var symbolName: String {
@@ -27,6 +28,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .staticIP: "pin.fill"
         case .portForwarding: "arrow.left.arrow.right"
         case .wireless: "wifi"
+        case .remoteAccess: "globe"
         case .settings: "gearshape"
         }
     }
@@ -40,6 +42,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .staticIP: .indigo
         case .portForwarding: .teal
         case .wireless: .orange
+        case .remoteAccess: .cyan
         case .settings: nil
         }
     }
@@ -227,6 +230,8 @@ struct MainDetailView: View {
                     )
                 case .wireless:
                     WifiSettingsView()
+                case .remoteAccess:
+                    RemoteAccessView()
                 case .settings:
                     SettingsView()
                 }

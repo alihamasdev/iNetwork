@@ -237,6 +237,30 @@ struct PortForwardingSnapshot: Sendable, Equatable {
     let dhcpPool: DhcpPoolConfig
 }
 
+enum RemoteAccessMode: String, CaseIterable, Identifiable, Sendable {
+    case anyone = "any"
+    case custom = "specified"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .anyone: "Anyone"
+        case .custom: "Custom"
+        }
+    }
+}
+
+struct RemoteAccessSettings: Sendable, Equatable {
+    var isEnabled: Bool
+    var accessType: RemoteAccessMode
+    var customIP: String
+    var port: Int
+    var lanIP: String
+    var lanMask: String
+    var wanIP: String
+}
+
 enum RouterError: LocalizedError, Sendable {
     case invalidHost(String)
     case unreachable(host: String, underlying: String)

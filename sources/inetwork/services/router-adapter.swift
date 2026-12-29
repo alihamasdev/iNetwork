@@ -35,6 +35,8 @@ protocol RouterAdapter: Sendable {
     func updateStaticIPs(_ reservations: [StaticIPReservation]) async throws
     func fetchPortForwardingRules() async throws -> PortForwardingSnapshot
     func updatePortForwardingRules(_ rules: [PortForwardingRule]) async throws
+    func fetchRemoteAccessSettings() async throws -> RemoteAccessSettings
+    func updateRemoteAccessSettings(_ settings: RemoteAccessSettings) async throws
     func fetchHasLoginPassword() async throws -> Bool
     func rebootRouter() async throws
 }

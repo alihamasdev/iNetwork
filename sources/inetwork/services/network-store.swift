@@ -128,6 +128,7 @@ final class NetworkStore {
     var onAppearanceChange: ((AppAppearance) -> Void)?
     var onStaticIPCountChange: (() -> Void)?
     var onPortForwardingCountChange: (() -> Void)?
+    var onRemoteAccessStateChange: (() -> Void)?
 
     private(set) var isWindowOpen: Bool = true
     private(set) var activeDestination: SidebarDestination = .status
@@ -138,6 +139,11 @@ final class NetworkStore {
     private(set) var staticIPReservations: [StaticIPReservation] = []
     private(set) var staticIPByMAC: [String: StaticIPReservation] = [:]
     private(set) var portForwardingRules: [PortForwardingRule] = []
+    private(set) var remoteAccessSettings: RemoteAccessSettings?
+    private(set) var isLoadingRemoteAccess: Bool = false
+    private(set) var isTogglingRemoteAccess: Bool = false
+    private(set) var isSavingRemoteAccess: Bool = false
+    var remoteAccessError: String?
     private(set) var dhcpPool: DhcpPoolConfig = .defaultTenda
     private(set) var liveSpeedHistory: [LiveSpeedPoint] = []
     private(set) var lastUpdatedAt: Date?
@@ -581,6 +587,80 @@ final class NetworkStore {
         hasLoadedInitialStaticIPs = true
         if previousCount != snapshot.reservations.count {
             onStaticIPCountChange?()
+        }
+    }
+
+    func loadRemoteAccessSettings() async {
+        syncDetectedGatewayIfAuto()
+        guard compatibility == .supportedTenda else { return }
+        guard !isLoadingRemoteAccess else { return }
+        isLoadingRemoteAccess = true
+        remoteAccessError = nil
+        onRemoteAccessStateChange?()
+        defer {
+            isLoadingRemoteAccess = false
+            onRemoteAccessStateChange?()
+        }
+
+        do {
+            remoteAccessSettings = try await activeAdapter.fetchRemoteAccessSettings()
+        } catch {
+            if !(error is CancellationError) {
+                if let urlError = error as? URLError, urlError.code == .cancelled { return }
+                remoteAccessError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
+    }
+
+    func toggleRemoteAccess(isEnabled: Bool) async {
+        guard let previous = remoteAccessSettings else { return }
+
+        var updated = previous
+        updated.isEnabled = isEnabled
+        if isEnabled && updated.accessType == .custom && updated.customIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            updated.accessType = .anyone
+        }
+
+        // Optimistic update: reflect the new toggle state immediately without showing Save loading state.
+        isTogglingRemoteAccess = true
+        remoteAccessError = nil
+        remoteAccessSettings = updated
+        onRemoteAccessStateChange?()
+        defer {
+            isTogglingRemoteAccess = false
+            onRemoteAccessStateChange?()
+        }
+
+        do {
+            try await activeAdapter.updateRemoteAccessSettings(updated)
+        } catch {
+            // Roll back only if no newer optimistic state replaced this request.
+            if remoteAccessSettings == updated {
+                remoteAccessSettings = previous
+            }
+            remoteAccessError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func saveRemoteAccessSettings(_ updated: RemoteAccessSettings) async -> Bool {
+        guard !isSavingRemoteAccess else { return false }
+        let previous = remoteAccessSettings
+        isSavingRemoteAccess = true
+        remoteAccessError = nil
+        onRemoteAccessStateChange?()
+        defer {
+            isSavingRemoteAccess = false
+            onRemoteAccessStateChange?()
+        }
+
+        do {
+            try await activeAdapter.updateRemoteAccessSettings(updated)
+            remoteAccessSettings = updated
+            return true
+        } catch {
+            remoteAccessSettings = previous
+            remoteAccessError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
         }
     }
 

@@ -9,6 +9,7 @@ struct WifiSettingsView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var successMessage: String?
+    @State private var successDismissTask: Task<Void, Never>?
     @State private var showConfirmAlert = false
 
     private let securityOptions: [(title: String, value: String)] = [
@@ -159,6 +160,7 @@ struct WifiSettingsView: View {
                     }
                 }
                 .formStyle(.grouped)
+                .animation(.easeInOut(duration: 0.2), value: successMessage)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView(
@@ -170,6 +172,9 @@ struct WifiSettingsView: View {
         }
         .task {
             await load()
+        }
+        .onDisappear {
+            clearSuccess()
         }
         .alert("Save Wireless Settings?", isPresented: $showConfirmAlert) {
             Button("Cancel", role: .cancel) {}
@@ -206,7 +211,7 @@ struct WifiSettingsView: View {
     private func load() async {
         isLoading = true
         errorMessage = nil
-        successMessage = nil
+        clearSuccess()
         do {
             let loaded = try await store.activeAdapter.fetchWifiSettings()
             settings = loaded
@@ -221,15 +226,31 @@ struct WifiSettingsView: View {
         guard let current = settings else { return }
         isSaving = true
         errorMessage = nil
-        successMessage = nil
+        clearSuccess()
         do {
             try await store.activeAdapter.updateWifiSettings(current)
             originalSettings = current
-            successMessage = "Wireless settings updated on your router."
+            showSuccess("Wireless settings updated on your router.")
             await store.refreshNow()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         isSaving = false
+    }
+
+    private func showSuccess(_ message: String) {
+        successDismissTask?.cancel()
+        successMessage = message
+        successDismissTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            successMessage = nil
+        }
+    }
+
+    private func clearSuccess() {
+        successDismissTask?.cancel()
+        successDismissTask = nil
+        successMessage = nil
     }
 }
