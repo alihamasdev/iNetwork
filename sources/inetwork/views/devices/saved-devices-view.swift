@@ -84,8 +84,8 @@ struct SavedDevicesView: View {
     }
 
     var body: some View {
-        PageScrollContainer {
-            GroupedCard {
+        Form {
+            Section {
                 if savedDevices.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "bookmark.slash")
@@ -97,38 +97,32 @@ struct SavedDevicesView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 220)
                 } else {
-                    CardRow(verticalPadding: 7) {
-                        savedTableHeader
-                    }
-                    CardDivider()
+                    savedTableHeader
 
-                    ForEach(Array(savedDevices.enumerated()), id: \.element.id) { index, device in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            SavedDeviceRowView(
-                                device: device,
-                                staticReservation: store.staticIPByMAC[device.macAddress],
-                                speedUnit: store.speedUnit,
-                                downloadPresetsKBps: store.downloadLimitPresetsKBps,
-                                uploadPresetsKBps: store.uploadLimitPresetsKBps,
-                                onEdit: { onSelectDevice(device.known) },
-                                onSetLimit: { down, up in
-                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                                },
-                                onToggleBlock: {
-                                    Task { await store.quickToggleBlock(device: device.known) }
-                                },
-                                onForget: {
-                                    devicePendingDelete = device.known
-                                }
-                            )
-                        }
+                    ForEach(savedDevices) { device in
+                        SavedDeviceRowView(
+                            device: device,
+                            staticReservation: store.staticIPByMAC[device.macAddress],
+                            speedUnit: store.speedUnit,
+                            downloadPresetsKBps: store.downloadLimitPresetsKBps,
+                            uploadPresetsKBps: store.uploadLimitPresetsKBps,
+                            onEdit: { onSelectDevice(device.known) },
+                            onSetLimit: { down, up in
+                                Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
+                            },
+                            onToggleBlock: {
+                                Task { await store.quickToggleBlock(device: device.known) }
+                            },
+                            onForget: {
+                                devicePendingDelete = device.known
+                            }
+                        )
                     }
                 }
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .alert(
             "Forget “\(devicePendingDelete?.displayName ?? "Device")”?",
             isPresented: Binding(

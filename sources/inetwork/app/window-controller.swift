@@ -26,7 +26,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private let searchButtonID = NSToolbarItem.Identifier("iNetworkSearchButton")
     private let searchFieldID = NSToolbarItem.Identifier("iNetworkSearchField")
     private let savedDevicesID = NSToolbarItem.Identifier("iNetworkSavedDevices")
-    private let refreshID = NSToolbarItem.Identifier("iNetworkRefresh")
     private let addStaticIPID = NSToolbarItem.Identifier("iNetworkAddStaticIP")
     private let addPortForwardingID = NSToolbarItem.Identifier("iNetworkAddPortForwarding")
 
@@ -172,7 +171,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         let showSearchControls = (route == .devices || route == .currentUsage || route == .savedDevices || route == .staticIP || route == .portForwarding)
         let showSavedDevices = (route == .devices)
-        let showRefresh = (route == .status)
         let showAddStaticIP = (route == .staticIP) && (store.staticIPReservations.count < NetworkStore.maxStaticIPReservations)
         let showAddPortForwarding = (route == .portForwarding) && (store.portForwardingRules.count < NetworkStore.maxPortForwardingRules)
 
@@ -190,10 +188,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         if showSavedDevices { desiredTrailing.append(savedDevicesID) }
         if showAddStaticIP { desiredTrailing.append(addStaticIPID) }
         if showAddPortForwarding { desiredTrailing.append(addPortForwardingID) }
-        if showRefresh { desiredTrailing.append(refreshID) }
 
         let trailingPool: Set<NSToolbarItem.Identifier> = [
-            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID, refreshID
+            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID
         ]
         let currentTrailing = toolbar.items.map(\.itemIdentifier).filter { trailingPool.contains($0) }
         if currentTrailing != desiredTrailing {
@@ -216,11 +213,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [separatorID, navigationID, headingID, .flexibleSpace, refreshID]
+        [separatorID, navigationID, headingID, .flexibleSpace]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, refreshID, addStaticIPID, addPortForwardingID]
+        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID]
     }
 
     func toolbar(
@@ -322,18 +319,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             return item
         }
 
-        if id == refreshID {
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Refresh"
-            item.toolTip = "Refresh"
-            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-            item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh")?.withSymbolConfiguration(config)
-            item.target = self
-            item.action = #selector(refreshClicked(_:))
-            item.isBordered = true
-            return item
-        }
-
         if id == addStaticIPID {
             let item = NSToolbarItem(itemIdentifier: id)
             item.label = "Add Static IP"
@@ -369,10 +354,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         } else {
             navModel.goForward()
         }
-    }
-
-    @objc private func refreshClicked(_ sender: Any?) {
-        Task { await store.refreshNow() }
     }
 
     @objc private func addStaticIPClicked(_ sender: Any?) {

@@ -25,121 +25,114 @@ struct SettingsView: View {
     ]
 
     var body: some View {
-        PageScrollContainer {
-            GroupedCard("Speed & Limits") {
-                CardRow {
-                    SettingsRow(
-                        "Speed Unit",
-                        detail: "128 KB/s = 1 Mb/s  ·  1024 KB/s = 1 MB/s"
-                    ) {
-                        GlassTrack(
-                            options: [
-                                ("Mixed", SpeedUnit.mixed),
-                                ("KB/s", SpeedUnit.kBps),
-                                ("Mb/s", SpeedUnit.mbps)
-                            ],
-                            selection: Binding(
-                                get: { store.speedUnit },
-                                set: { store.speedUnit = $0 }
-                            )
-                        )
-                        .frame(width: 220)
-                    }
-                }
-
-                CardDivider()
-
-                CardRow {
-                    SpeedLimitPresetsRow(
-                        title: "Download Speed Limits",
-                        unit: store.speedUnit,
-                        presets: Binding(
-                            get: { store.downloadLimitPresetsKBps },
-                            set: { store.downloadLimitPresetsKBps = $0 }
+        Form {
+            Section("Speed & Limits") {
+                SettingsRow(
+                    "Speed Unit",
+                    detail: "128 KB/s = 1 Mb/s  ·  1024 KB/s = 1 MB/s"
+                ) {
+                    GlassTrack(
+                        options: [
+                            ("Mixed", SpeedUnit.mixed),
+                            ("KB/s", SpeedUnit.kBps),
+                            ("Mb/s", SpeedUnit.mbps)
+                        ],
+                        selection: Binding(
+                            get: { store.speedUnit },
+                            set: { store.speedUnit = $0 }
                         )
                     )
                 }
 
-                CardDivider()
+                SpeedLimitPresetsRow(
+                    title: "Download Speed Limits",
+                    unit: store.speedUnit,
+                    presets: Binding(
+                        get: { store.downloadLimitPresetsKBps },
+                        set: { store.downloadLimitPresetsKBps = $0 }
+                    )
+                )
 
-                CardRow {
-                    SpeedLimitPresetsRow(
-                        title: "Upload Speed Limits",
-                        unit: store.speedUnit,
-                        presets: Binding(
-                            get: { store.uploadLimitPresetsKBps },
-                            set: { store.uploadLimitPresetsKBps = $0 }
+                SpeedLimitPresetsRow(
+                    title: "Upload Speed Limits",
+                    unit: store.speedUnit,
+                    presets: Binding(
+                        get: { store.uploadLimitPresetsKBps },
+                        set: { store.uploadLimitPresetsKBps = $0 }
+                    )
+                )
+            }
+
+            Section("Monitoring") {
+                SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
+                    Toggle("New Device Alerts", isOn: Binding(
+                        get: { store.notifyOnUnknownDevice },
+                        set: { store.notifyOnUnknownDevice = $0 }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
+
+                SettingsRow("Live Refresh Interval", detail: "How often speeds and devices update while iNetwork is open.") {
+                    DropSelect(
+                        "Live Refresh Interval",
+                        options: liveIntervalOptions,
+                        selection: Binding(
+                            get: { store.pollingInterval },
+                            set: { store.pollingInterval = $0 }
+                        )
+                    )
+                }
+
+                SettingsRow("Background Check Interval", detail: "How often iNetwork checks for new devices in the background.") {
+                    DropSelect(
+                        "Background Check Interval",
+                        options: backgroundIntervalOptions,
+                        selection: Binding(
+                            get: { store.backgroundPollingInterval },
+                            set: { store.backgroundPollingInterval = $0 }
                         )
                     )
                 }
             }
 
-            GroupedCard("Monitoring") {
-                CardRow {
-                    SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
-                        Toggle("New Device Alerts", isOn: Binding(
-                            get: { store.notifyOnUnknownDevice },
-                            set: { store.notifyOnUnknownDevice = $0 }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                    }
+            Section {
+                SettingsRow("Show Static IP Pin", detail: "Display a pin icon next to reserved IP addresses in Devices and Saved Devices.") {
+                    Toggle("Show Static IP Pin", isOn: Binding(
+                        get: { store.showStaticIPPin },
+                        set: { store.showStaticIPPin = $0 }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                 }
 
-                CardDivider()
-
-                CardRow {
-                    SettingsRow("Live Refresh Interval", detail: "How often speeds and devices update while iNetwork is open.") {
-                        DropSelect(
-                            "Live Refresh Interval",
-                            options: liveIntervalOptions,
-                            selection: Binding(
-                                get: { store.pollingInterval },
-                                set: { store.pollingInterval = $0 }
-                            )
+                SettingsRow("Theme", detail: "Match your Mac or choose Light or Dark.") {
+                    GlassTrack(
+                        options: [
+                            ("System", AppAppearance.system),
+                            ("Light", AppAppearance.light),
+                            ("Dark", AppAppearance.dark)
+                        ],
+                        selection: Binding(
+                            get: { store.appearance },
+                            set: { store.appearance = $0 }
                         )
-                    }
+                    )
                 }
 
-                CardDivider()
-
-                CardRow {
-                    SettingsRow("Background Check Interval", detail: "How often iNetwork checks for new devices in the background.") {
-                        DropSelect(
-                            "Background Check Interval",
-                            options: backgroundIntervalOptions,
-                            selection: Binding(
-                                get: { store.backgroundPollingInterval },
-                                set: { store.backgroundPollingInterval = $0 }
-                            )
-                        )
-                    }
-                }
-            }
-
-            GroupedCard {
-                CardRow {
-                    SettingsRow("Theme", detail: "Match your Mac or choose Light or Dark.") {
-                        GlassTrack(
-                            options: [
-                                ("System", AppAppearance.system),
-                                ("Light", AppAppearance.light),
-                                ("Dark", AppAppearance.dark)
-                            ],
-                            selection: Binding(
-                                get: { store.appearance },
-                                set: { store.appearance = $0 }
-                            )
-                        )
-                        .frame(width: 220)
-                    }
-                }
-
-                CardDivider()
-
-                CardRow {
-                    SettingsRow("Reboot Router") {
+                SettingsRow("Reboot Router") {
+                    if #available(macOS 26.0, *) {
+                        Button {
+                            showRebootConfirm = true
+                        } label: {
+                            Text("Reboot Router")
+                                .foregroundStyle(AppButtonStyle.dangerTint)
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                    } else {
                         Button("Reboot Router") {
                             showRebootConfirm = true
                         }
@@ -149,23 +142,21 @@ struct SettingsView: View {
             }
 
             if let feedbackMessage {
-                GroupedCard {
-                    CardRow {
-                        Label(feedbackMessage, systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
+                Section {
+                    Label(feedbackMessage, systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
                 }
             }
 
             if let errorMessage {
-                GroupedCard {
-                    CardRow {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                    }
+                Section {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
                 }
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .alert("Reboot Tenda Router?", isPresented: $showRebootConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Reboot Now", role: .destructive) {

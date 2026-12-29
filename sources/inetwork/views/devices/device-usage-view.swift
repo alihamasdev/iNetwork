@@ -50,22 +50,20 @@ struct DeviceUsageView: View {
     }
 
     var body: some View {
-        PageScrollContainer {
+        Form {
             if let error = monitor.errorMessage {
-                GroupedCard {
-                    CardRow {
-                        HStack(spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text(error)
-                                .font(.system(size: 13))
-                                .foregroundStyle(.primary)
-                        }
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(error)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.primary)
                     }
                 }
             }
 
-            GroupedCard {
+            Section {
                 if monitor.isWarmingUp && filteredEntries.isEmpty {
                     warmingRow
                 } else if filteredEntries.isEmpty {
@@ -76,26 +74,20 @@ struct DeviceUsageView: View {
                             : "No apps match “\(searchText)”"
                     )
                 } else {
-                    CardRow(verticalPadding: 7) {
-                        usageTableHeader
-                    }
-                    CardDivider()
+                    usageTableHeader
 
-                    ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { index, entry in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            CurrentUsageRowView(
-                                entry: entry,
-                                shareRatio: shareRatio(for: entry.totalSpeedKBps),
-                                speedUnit: store.speedUnit
-                            )
-                        }
+                    ForEach(filteredEntries) { entry in
+                        CurrentUsageRowView(
+                            entry: entry,
+                            shareRatio: shareRatio(for: entry.totalSpeedKBps),
+                            speedUnit: store.speedUnit
+                        )
                     }
                 }
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var usageTableHeader: some View {

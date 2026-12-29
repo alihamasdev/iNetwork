@@ -89,108 +89,93 @@ final class NavigationModel {
     }
 }
 
+private enum SidebarListFocus: Hashable {
+    case primary
+    case settings
+}
+
 struct SidebarView: View {
     @Environment(NetworkStore.self) private var store
     @Bindable var navModel: NavigationModel
+    @FocusState private var focusedList: SidebarListFocus?
+
+    private var sidebarSelection: Binding<SidebarDestination?> {
+        Binding(
+            get: {
+                navModel.selection == .savedDevices ? .devices : navModel.selection
+            },
+            set: { newSelection in
+                if let newSelection {
+                    navModel.navigate(to: newSelection)
+                }
+            }
+        )
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 4) {
-                ForEach(SidebarDestination.primaryRoutes) { route in
-                    SidebarRowView(
-                        route: route,
-                        isSelected: navModel.selection == route || (route == .devices && navModel.selection == .savedDevices),
-                        badgeCount: route == .devices ? store.overview.onlineCount : 0
-                    ) {
-                        navModel.navigate(to: route)
-                    }
+        VStack(spacing: 0) {
+            List(selection: sidebarSelection) {
+                ForEach(SidebarDestination.primaryRoutes, id: \.self) { route in
+                    SidebarRowContent(route: route)
+                        .tag(route)
+                        .badge(route == .devices ? store.overview.onlineCount : 0)
                 }
             }
-            .padding(.top, 10)
-            .padding(.horizontal, 10)
+            .listStyle(.sidebar)
+            .focused($focusedList, equals: .primary)
 
-            Spacer()
-
-            VStack(spacing: 4) {
-                SidebarRowView(
-                    route: .settings,
-                    isSelected: navModel.selection == .settings,
-                    badgeCount: 0
-                ) {
-                    navModel.navigate(to: .settings)
+            List(selection: sidebarSelection) {
+                ForEach([SidebarDestination.settings], id: \.self) { route in
+                    SidebarRowContent(route: route)
+                        .tag(route)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 12)
+            .listStyle(.sidebar)
+            .scrollDisabled(true)
+            .frame(height: 44)
+            .padding(.bottom, 6)
+            .focused($focusedList, equals: .settings)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            syncSidebarFocus(for: navModel.selection)
+        }
+        .onChange(of: navModel.selection) { _, newSelection in
+            syncSidebarFocus(for: newSelection)
+        }
+    }
+
+    private func syncSidebarFocus(for destination: SidebarDestination) {
+        let target: SidebarListFocus = (destination == .settings) ? .settings : .primary
+        DispatchQueue.main.async {
+            focusedList = target
+        }
     }
 }
 
-private struct SidebarRowView: View {
+private struct SidebarRowContent: View {
     let route: SidebarDestination
-    let isSelected: Bool
-    let badgeCount: Int
-    let action: () -> Void
-
-    @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                ZStack {
-                    if let tint = route.tileTint {
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                            .fill(tint.gradient)
-                    } else {
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                            .fill(Color.primary.opacity(0.08))
-                    }
-                    Image(systemName: route.symbolName)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(route.tileTint == nil ? Color.primary : Color.white)
+        HStack(spacing: 8) {
+            ZStack {
+                if let tint = route.tileTint {
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .fill(tint.gradient)
+                } else {
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
                 }
-                .frame(width: 20, height: 20)
-
-                Text(route.rawValue)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                if badgeCount > 0 {
-                    Text("\(badgeCount)")
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                Image(systemName: route.symbolName)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(route.tileTint == nil ? Color.primary : Color.white)
             }
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(backgroundColor)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(NoDimButtonStyle())
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
-    }
+            .frame(width: 20, height: 20)
 
-    private var backgroundColor: Color {
-        if isSelected {
-            return Color.primary.opacity(0.14)
+            Text(route.rawValue)
+                .font(.system(size: 13))
+                .lineLimit(1)
         }
-        if hovering {
-            return Color.primary.opacity(0.06)
-        }
-        return Color.clear
-    }
-}
-
-private struct NoDimButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
     }
 }
 

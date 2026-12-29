@@ -57,4 +57,9 @@ else
   codesign --force --deep --sign - --entitlements "${ROOT_DIR}/resources/iNetwork.entitlements" "${APP_DIR}" 2>/dev/null || true
 fi
 
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "${LSREGISTER}" ]; then
+  "${LSREGISTER}" -f "${APP_DIR}" 2>/dev/null || true
+fi
+
 echo "Bundled successfully at: ${APP_DIR}"

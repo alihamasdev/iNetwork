@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import SwiftData
 import SwiftUI
 
@@ -44,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.windowController = controller
 
         NSApp.setActivationPolicy(.regular)
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
+        }
         controller.show()
         NotificationService.shared.requestPermissionIfAvailable()
     }

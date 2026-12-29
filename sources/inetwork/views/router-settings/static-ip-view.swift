@@ -88,23 +88,21 @@ struct StaticIPView: View {
     }
 
     var body: some View {
-        PageScrollContainer {
+        Form {
             if let actionError {
-                GroupedCard {
-                    CardRow(verticalPadding: 8) {
-                        HStack(spacing: 7) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.red)
-                            Text(actionError)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.red)
-                        }
+                Section {
+                    HStack(spacing: 7) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
+                        Text(actionError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
                     }
                 }
             }
 
-            GroupedCard {
+            Section {
                 if sortedReservations.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "pin.slash")
@@ -116,35 +114,29 @@ struct StaticIPView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 220)
                 } else {
-                    CardRow(verticalPadding: 7) {
-                        tableHeader
-                    }
-                    CardDivider()
+                    tableHeader
 
-                    ForEach(Array(sortedReservations.enumerated()), id: \.element.id) { index, reservation in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            StaticIPRowView(
-                                reservation: reservation,
-                                known: knownByMAC[reservation.macAddress],
-                                live: store.liveDevicesByMAC[reservation.macAddress],
-                                isRemoving: removingMAC == reservation.macAddress,
-                                onEdit: {
-                                    if let known = knownByMAC[reservation.macAddress] {
-                                        onSelectDevice(known)
-                                    }
-                                },
-                                onRemove: {
-                                    removeReservation(mac: reservation.macAddress)
+                    ForEach(sortedReservations) { reservation in
+                        StaticIPRowView(
+                            reservation: reservation,
+                            known: knownByMAC[reservation.macAddress],
+                            live: store.liveDevicesByMAC[reservation.macAddress],
+                            isRemoving: removingMAC == reservation.macAddress,
+                            onEdit: {
+                                if let known = knownByMAC[reservation.macAddress] {
+                                    onSelectDevice(known)
                                 }
-                            )
-                        }
+                            },
+                            onRemove: {
+                                removeReservation(mac: reservation.macAddress)
+                            }
+                        )
                     }
                 }
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             Task {
                 await store.refreshStaticIPsNow()
@@ -310,32 +302,28 @@ struct AddStaticIPSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.indigo.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                Text("Add Static IP")
-                    .font(.title3.weight(.semibold))
-
-                Spacer()
-            }
-            .padding(18)
-
-            Divider()
-
             Form {
-                if availableDevices.isEmpty {
-                    Section {
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 48)
+                            .background(Color.indigo.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        Text("Add Static IP")
+                            .font(.system(size: 22, weight: .bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowSeparator(.hidden)
+
+                    if availableDevices.isEmpty {
                         Text(knownDevices.isEmpty
                              ? "No saved devices yet. Connect a device to your Wi-Fi first."
                              : "All saved devices already have a static IP reservation.")
                             .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section {
+                    } else {
                         SettingsRow("Device", detail: "Online or previously connected") {
                             DropSelect(
                                 "Device",
@@ -416,7 +404,7 @@ struct AddStaticIPSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 480, height: 320)
+        .frame(width: 480, height: 340)
         .onAppear {
             syncDefaultSelection()
         }
@@ -480,15 +468,11 @@ struct StaticIPOctetField: View {
     var placeholder: String = "100"
     var onSubmit: (() -> Void)? = nil
 
-    @Environment(\.colorScheme) private var colorScheme
-    @FocusState private var isFocused: Bool
-
     var body: some View {
         HStack(spacing: 0) {
             Text(prefix)
-                .font(.system(size: 12.5).monospacedDigit())
+                .font(.system(size: 13).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .padding(.leading, 8)
 
             TextField("", text: Binding(
                 get: { octetText },
@@ -499,31 +483,13 @@ struct StaticIPOctetField: View {
             ), prompt: Text(placeholder))
             .labelsHidden()
             .textFieldStyle(.plain)
-            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
-            .frame(width: 34)
-            .padding(.trailing, 8)
-            .focused($isFocused)
-            .focusEffectDisabled()
+            .multilineTextAlignment(.leading)
+            .font(.system(size: 13).monospacedDigit())
+            .frame(width: 30)
             .onSubmit {
                 onSubmit?()
             }
         }
-        .frame(height: 26)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    isFocused
-                        ? Color.primary.opacity(0.36)
-                        : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.10)),
-                    lineWidth: isFocused ? 1 : 0.75
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .onTapGesture { isFocused = true }
     }
 }
 
@@ -676,11 +642,15 @@ private struct StaticIPRowView: View {
 // MARK: - Shared IP Address Cell with Leading Pin Inside Hover Pill
 
 struct DeviceIPAddressCell: View {
+    @Environment(NetworkStore.self) private var store
+
     let liveIP: String
     let isOnline: Bool
     let staticReservation: StaticIPReservation?
 
     var body: some View {
+        let pinSymbol: String? = store.showStaticIPPin ? "pin.fill" : nil
+
         if isOnline {
             if let res = staticReservation, liveIP != "—" && res.ipAddress != liveIP {
                 CopyableField(
@@ -688,9 +658,9 @@ struct DeviceIPAddressCell: View {
                     isCopyable: true,
                     font: .system(size: 12).monospacedDigit(),
                     alignment: .center,
-                    leadingSymbol: "pin.fill",
+                    leadingSymbol: pinSymbol,
                     leadingSymbolColor: .orange,
-                    customHelp: "Pending static IP \(res.ipAddress). Click to copy \(liveIP)."
+                    customHelp: "Pending static IP \(res.ipAddress)"
                 )
             } else if let res = staticReservation, res.ipAddress == liveIP {
                 CopyableField(
@@ -698,9 +668,9 @@ struct DeviceIPAddressCell: View {
                     isCopyable: true,
                     font: .system(size: 12).monospacedDigit(),
                     alignment: .center,
-                    leadingSymbol: "pin.fill",
+                    leadingSymbol: pinSymbol,
                     leadingSymbolColor: .indigo,
-                    customHelp: "Static IP. Click to copy."
+                    customHelp: "Static IP"
                 )
             } else {
                 CopyableField(
@@ -716,9 +686,9 @@ struct DeviceIPAddressCell: View {
                 isCopyable: true,
                 font: .system(size: 12).monospacedDigit(),
                 alignment: .center,
-                leadingSymbol: "pin.fill",
+                leadingSymbol: pinSymbol,
                 leadingSymbolColor: .secondary,
-                customHelp: "Reserved static IP (offline). Click to copy."
+                customHelp: "Reserved static IP (offline)"
             )
         } else {
             CopyableField(

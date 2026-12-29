@@ -17,95 +17,90 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        PageScrollContainer {
+        Form {
             if let error = store.connectionError {
-                GroupedCard {
-                    CardRow {
-                        errorRow(error)
-                    }
+                Section {
+                    errorRow(error)
                 }
             }
 
             // Connection Topology + Tenda-colored Metrics
-            GroupedCard {
-                CardRow(verticalPadding: 14) {
-                    VStack(spacing: 16) {
-                        HStack(spacing: 0) {
-                            topologyNode(
-                                symbol: "laptopcomputer.and.iphone",
-                                title: "Devices",
-                                isHealthy: true
-                            )
+            Section {
+                VStack(spacing: 16) {
+                    HStack(spacing: 0) {
+                        topologyNode(
+                            symbol: "laptopcomputer.and.iphone",
+                            title: "Devices",
+                            isHealthy: true
+                        )
 
-                            topologyConnector(isHealthy: routerReachable)
+                        topologyConnector(isHealthy: routerReachable)
 
-                            topologyNode(
-                                symbol: "wifi.router",
-                                title: "Router",
-                                isHealthy: routerReachable
-                            )
+                        topologyNode(
+                            symbol: "wifi.router",
+                            title: "Router",
+                            isHealthy: routerReachable
+                        )
 
-                            topologyConnector(isHealthy: internetReachable)
+                        topologyConnector(isHealthy: internetReachable)
 
-                            topologyNode(
-                                symbol: "globe",
-                                title: "Internet",
-                                isHealthy: internetReachable
-                            )
-                        }
-                        .padding(.top, 2)
-
-                        Text(connectionStatusText)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(internetReachable ? Color.green : Color.red)
-                            .frame(maxWidth: .infinity, alignment: .center)
+                        topologyNode(
+                            symbol: "globe",
+                            title: "Internet",
+                            isHealthy: internetReachable
+                        )
                     }
-                }
+                    .padding(.top, 2)
 
-                CardDivider()
+                    Text(connectionStatusText)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(internetReachable ? Color.green : Color.red)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+                .padding(.vertical, 6)
 
                 // Tenda-colored 3-column metrics: Attached Devices (Blue), Download (Green), Upload (Orange)
-                CardRow(verticalPadding: 14) {
-                    HStack(spacing: 0) {
-                        Button(action: onNavigateToDevices) {
-                            metricColumn(
-                                value: "\(store.overview.onlineCount)",
-                                label: "Attached Devices",
-                                symbol: "person.2.fill",
-                                color: .blue
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        Divider()
-                            .frame(height: 44)
-
+                HStack(spacing: 0) {
+                    Button(action: onNavigateToDevices) {
                         metricColumn(
-                            value: NetworkFormatting.formatSpeed(kbps: store.overview.totalDownloadKBps, unit: store.speedUnit),
-                            label: "Download Speed",
-                            symbol: "arrow.down.to.line",
-                            color: .green
-                        )
-
-                        Divider()
-                            .frame(height: 44)
-
-                        metricColumn(
-                            value: NetworkFormatting.formatSpeed(kbps: store.overview.totalUploadKBps, unit: store.speedUnit),
-                            label: "Upload Speed",
-                            symbol: "arrow.up.to.line",
-                            color: .orange
+                            value: "\(store.overview.onlineCount)",
+                            label: "Attached Devices",
+                            symbol: "person.2.fill",
+                            color: .blue
                         )
                     }
+                    .buttonStyle(.plain)
+
+                    Divider()
+                        .frame(height: 44)
+
+                    metricColumn(
+                        value: NetworkFormatting.formatSpeed(kbps: store.overview.totalDownloadKBps, unit: store.speedUnit),
+                        label: "Download Speed",
+                        symbol: "arrow.down.to.line",
+                        color: .green
+                    )
+
+                    Divider()
+                        .frame(height: 44)
+
+                    metricColumn(
+                        value: NetworkFormatting.formatSpeed(kbps: store.overview.totalUploadKBps, unit: store.speedUnit),
+                        label: "Upload Speed",
+                        symbol: "arrow.up.to.line",
+                        color: .orange
+                    )
                 }
+                .padding(.vertical, 6)
             }
 
-            GroupedCard {
-                CardRow(verticalPadding: 12) {
-                    SpeedChartView(points: store.liveSpeedHistory, speedUnit: store.speedUnit)
-                }
+            Section {
+                SpeedChartView(points: store.liveSpeedHistory, speedUnit: store.speedUnit)
+                    .padding(.vertical, 4)
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var connectionStatusText: String {

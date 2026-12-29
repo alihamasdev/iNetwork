@@ -117,28 +117,28 @@ struct DeviceDetailSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: category.symbolName)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                Text(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? device.displayName : name)
-                    .font(.title3.weight(.semibold))
-
-                Spacer()
-            }
-            .padding(18)
-
-            Divider()
-
             Form {
-                Section("Identity") {
-                    SettingsRow("Name") {
-                        AppTextField("e.g., Hamza's Phone", text: $name)
-                            .frame(width: 220)
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: category.symbolName)
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle((live?.isThisMac ?? false) ? Color.blue : Color.primary)
+                            .frame(width: 48, height: 48)
+                            .background(
+                                (live?.isThisMac ?? false) ? Color.blue.opacity(0.16) : Color.primary.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+
+                        TextField("", text: $name, prompt: Text(device.displayName))
+                            .labelsHidden()
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 22, weight: .bold))
+                            .multilineTextAlignment(.center)
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowSeparator(.hidden)
+
                     SettingsRow("Model") {
                         AppTextField("e.g., iPhone 15 Pro, Galaxy S23", text: $deviceModel)
                             .frame(width: 220)

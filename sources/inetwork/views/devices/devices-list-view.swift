@@ -55,73 +55,62 @@ struct DevicesListView: View {
     }
 
     var body: some View {
-        PageScrollContainer {
+        Form {
             // Connected
-            GroupedCard {
-                sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
-            } content: {
+            Section {
                 if connectedDevices.isEmpty {
                     emptyRow(
                         symbol: "wifi.slash",
                         text: searchText.isEmpty ? "No connected devices" : "No connected devices match “\(searchText)”"
                     )
                 } else {
-                    CardRow(verticalPadding: 7) {
-                        connectedTableHeader
-                    }
-                    CardDivider()
+                    connectedTableHeader
 
-                    ForEach(Array(connectedDevices.enumerated()), id: \.element.id) { index, device in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            ConnectedDeviceRowView(
-                                device: device,
-                                staticReservation: store.staticIPByMAC[device.macAddress],
-                                speedUnit: store.speedUnit,
-                                downloadPresetsKBps: store.downloadLimitPresetsKBps,
-                                uploadPresetsKBps: store.uploadLimitPresetsKBps,
-                                onEdit: { onSelectDevice(device.known) },
-                                onSetLimit: { down, up in
-                                    Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
-                                },
-                                onToggleBlock: {
-                                    Task { await store.quickToggleBlock(device: device.known) }
-                                }
-                            )
-                        }
+                    ForEach(connectedDevices) { device in
+                        ConnectedDeviceRowView(
+                            device: device,
+                            staticReservation: store.staticIPByMAC[device.macAddress],
+                            speedUnit: store.speedUnit,
+                            downloadPresetsKBps: store.downloadLimitPresetsKBps,
+                            uploadPresetsKBps: store.uploadLimitPresetsKBps,
+                            onEdit: { onSelectDevice(device.known) },
+                            onSetLimit: { down, up in
+                                Task { await store.quickSetLimit(device: device.known, downloadKBps: down, uploadKBps: up) }
+                            },
+                            onToggleBlock: {
+                                Task { await store.quickToggleBlock(device: device.known) }
+                            }
+                        )
                     }
                 }
+            } header: {
+                sectionHeader(title: "Connected", count: "\(connectedDevices.count)")
             }
 
             // Blocked
-            GroupedCard {
-                sectionHeader(title: "Blocked", count: "\(blockedDevices.count) / 10")
-            } content: {
+            Section {
                 if blockedDevices.isEmpty {
                     emptyRow(
                         symbol: "hand.raised.slash",
                         text: "No blocked devices"
                     )
                 } else {
-                    ForEach(Array(blockedDevices.enumerated()), id: \.element.id) { index, device in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            BlockedDeviceRowView(
-                                device: device,
-                                onEdit: { onSelectDevice(device.known) },
-                                onUnblock: {
-                                    Task { await store.quickToggleBlock(device: device.known) }
-                                }
-                            )
-                        }
+                    ForEach(blockedDevices) { device in
+                        BlockedDeviceRowView(
+                            device: device,
+                            onEdit: { onSelectDevice(device.known) },
+                            onUnblock: {
+                                Task { await store.quickToggleBlock(device: device.known) }
+                            }
+                        )
                     }
                 }
+            } header: {
+                sectionHeader(title: "Blocked", count: "\(blockedDevices.count) / 10")
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var connectedTableHeader: some View {

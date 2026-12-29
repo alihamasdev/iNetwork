@@ -1,13 +1,6 @@
 import SwiftData
 import SwiftUI
 
-private enum PortForwardingSortColumn: String {
-    case internalIP
-    case internalPort
-    case externalPort
-    case protocolType
-}
-
 enum PortForwardingPresets {
     static let options: [SelectOption<Int>] = [
         SelectOption("21 (FTP)", value: 21),
@@ -25,6 +18,13 @@ enum PortForwardingPresets {
         }
         return "\(port)"
     }
+}
+
+private enum PortForwardingSortColumn: String {
+    case internalIP
+    case internalPort
+    case externalPort
+    case protocolType
 }
 
 struct PortForwardingView: View {
@@ -110,23 +110,21 @@ struct PortForwardingView: View {
     }
 
     var body: some View {
-        PageScrollContainer {
+        Form {
             if let actionError {
-                GroupedCard {
-                    CardRow(verticalPadding: 8) {
-                        HStack(spacing: 7) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.red)
-                            Text(actionError)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.red)
-                        }
+                Section {
+                    HStack(spacing: 7) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
+                        Text(actionError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
                     }
                 }
             }
 
-            GroupedCard {
+            Section {
                 if sortedRules.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "arrow.left.arrow.right")
@@ -138,28 +136,22 @@ struct PortForwardingView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 220)
                 } else {
-                    CardRow(verticalPadding: 7) {
-                        tableHeader
-                    }
-                    CardDivider()
+                    tableHeader
 
                     let names = deviceNameByIP
-                    ForEach(Array(sortedRules.enumerated()), id: \.element.id) { index, rule in
-                        if index > 0 {
-                            CardDivider()
-                        }
-                        CardRow(verticalPadding: 8) {
-                            PortForwardingRowView(
-                                rule: rule,
-                                deviceName: names[rule.internalIP],
-                                isRemoving: removingRuleID == rule.id,
-                                onRemove: { removeRule(rule) }
-                            )
-                        }
+                    ForEach(sortedRules) { rule in
+                        PortForwardingRowView(
+                            rule: rule,
+                            deviceName: names[rule.internalIP],
+                            isRemoving: removingRuleID == rule.id,
+                            onRemove: { removeRule(rule) }
+                        )
                     }
                 }
             }
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             Task {
                 await store.refreshPortForwardingNow()
@@ -379,24 +371,22 @@ struct AddPortForwardingSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.teal.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                Text("Add Port Forwarding")
-                    .font(.title3.weight(.semibold))
-
-                Spacer()
-            }
-            .padding(18)
-
-            Divider()
-
             Form {
                 Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 48)
+                            .background(Color.teal.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        Text("Add Port Forwarding")
+                            .font(.system(size: 22, weight: .bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowSeparator(.hidden)
+
                     SettingsRow("Internal IP") {
                         InternalIPComboSelect(
                             prefix: store.dhcpPool.prefix,
@@ -484,7 +474,7 @@ struct AddPortForwardingSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 480, height: 360)
+        .frame(width: 480, height: 390)
         .onAppear {
             if hostOctetText.isEmpty, let first = deviceIPOptions.first,
                let last = first.value.split(separator: ".").last {
@@ -554,12 +544,33 @@ private struct InternalIPComboSelect: View {
         }
     }
 
+    private var manualSentinel: String { "__manual__" }
+
+    private var ipPickerSelection: Binding<String> {
+        Binding(
+            get: { currentFullIP },
+            set: { picked in
+                if picked == manualSentinel {
+                    isManualMode = true
+                    DispatchQueue.main.async {
+                        isInputFocused = true
+                    }
+                } else {
+                    isManualMode = false
+                    isInputFocused = false
+                    if let last = picked.split(separator: ".").last {
+                        octetText = String(last)
+                    }
+                }
+            }
+        )
+    }
+
     private var manualFieldBody: some View {
         HStack(spacing: 0) {
             Text(prefix)
-                .font(.system(size: 12.5).monospacedDigit())
+                .font(.system(size: 13).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .padding(.leading, 8)
 
             TextField("", text: Binding(
                 get: { octetText },
@@ -567,10 +578,10 @@ private struct InternalIPComboSelect: View {
             ), prompt: Text(placeholder))
             .labelsHidden()
             .textFieldStyle(.plain)
-            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
-            .frame(width: 34)
+            .multilineTextAlignment(.leading)
+            .font(.system(size: 13).monospacedDigit())
+            .frame(width: 30)
             .focused($isInputFocused)
-            .focusEffectDisabled()
             .onExitCommand {
                 if !deviceOptions.isEmpty {
                     isManualMode = false
@@ -582,67 +593,37 @@ private struct InternalIPComboSelect: View {
                 Button {
                     isPopoverOpen = true
                 } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8.5, weight: .semibold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .padding(.trailing, 4)
+                .buttonStyle(.borderless)
+                .padding(.leading, 4)
                 .help("Choose a device")
-            } else {
-                Spacer().frame(width: 8)
             }
         }
-        .frame(height: 26)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    isInputFocused
-                        ? Color.primary.opacity(0.36)
-                        : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.10)),
-                    lineWidth: isInputFocused ? 1 : 0.75
-                )
-        )
-        .onTapGesture { isInputFocused = true }
     }
 
     private var dropdownTriggerBody: some View {
-        Button {
-            isPopoverOpen = true
-        } label: {
-            HStack(spacing: 6) {
-                if let symbol = matchedDevice?.symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-
-                Text(matchedDevice?.title ?? (currentFullIP.isEmpty ? "Select Device" : currentFullIP))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+        Picker("", selection: ipPickerSelection) {
+            Text("Manual").tag(manualSentinel)
+            Divider()
+            if matchedDevice == nil && !currentFullIP.isEmpty {
+                Text(currentFullIP).tag(currentFullIP)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(isPopoverOpen ? 0.12 : hovering ? 0.07 : 0))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            ForEach(Array(deviceOptions.enumerated()), id: \.offset) { _, option in
+                if let symbol = option.symbol {
+                    Label(option.title, systemImage: symbol)
+                        .tag(option.value)
+                } else {
+                    Text(option.title)
+                        .tag(option.value)
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
     }
 
     private var devicePickerPopover: some View {

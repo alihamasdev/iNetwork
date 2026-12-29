@@ -70,6 +70,12 @@ final class NetworkStore {
         }
     }
 
+    var showStaticIPPin: Bool = UserDefaults.standard.object(forKey: "showStaticIPPin") as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(showStaticIPPin, forKey: "showStaticIPPin")
+        }
+    }
+
     var appearance: AppAppearance = {
         if let raw = UserDefaults.standard.string(forKey: "appAppearance"),
            let parsed = AppAppearance(rawValue: raw) {
