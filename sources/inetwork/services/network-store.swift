@@ -71,6 +71,8 @@ final class NetworkStore {
         }
     }
 
+    private(set) var isBackgroundDisabledInSystemSettings: Bool = BackgroundMonitorService.isDisabledInSystemSettings
+
     var showStaticIPPin: Bool = UserDefaults.standard.object(forKey: "showStaticIPPin") as? Bool ?? false {
         didSet {
             UserDefaults.standard.set(showStaticIPPin, forKey: "showStaticIPPin")
@@ -401,6 +403,24 @@ final class NetworkStore {
             enabled: notifyOnUnknownDevice,
             intervalSeconds: backgroundPollingInterval
         )
+        isBackgroundDisabledInSystemSettings = BackgroundMonitorService.isDisabledInSystemSettings
+    }
+
+    /// Reconciles `notifyOnUnknownDevice` with macOS System Settings -> Allow in the Background.
+    /// Turning it off in System Settings automatically toggles New Device Alerts off;
+    /// turning it back on in System Settings automatically toggles New Device Alerts back on.
+    func syncBackgroundApprovalStatus() {
+        let wasDisabled = isBackgroundDisabledInSystemSettings
+        let disabledNow = BackgroundMonitorService.isDisabledInSystemSettings
+        isBackgroundDisabledInSystemSettings = disabledNow
+
+        if disabledNow {
+            if notifyOnUnknownDevice {
+                notifyOnUnknownDevice = false
+            }
+        } else if wasDisabled && BackgroundMonitorService.isEnabledInSystemSettings && !notifyOnUnknownDevice {
+            notifyOnUnknownDevice = true
+        }
     }
 
     func setWindowOpen(_ open: Bool) {

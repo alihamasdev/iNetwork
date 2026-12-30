@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let networkStore = NetworkStore()
         networkStore.attachModelContext(modelContainer.mainContext)
         networkStore.syncBackgroundAgent()
+        networkStore.syncBackgroundApprovalStatus()
+        LaunchAtLoginService.registerDefaultOnFirstLaunchIfNeeded()
 
         let controller = MainWindowController(store: networkStore, container: modelContainer)
         self.store = networkStore
@@ -50,6 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         controller.show()
         NotificationService.shared.requestPermissionIfAvailable()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        store?.syncBackgroundApprovalStatus()
     }
 
     func openSettings() {

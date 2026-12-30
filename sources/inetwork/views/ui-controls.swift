@@ -34,6 +34,8 @@ private struct GlassCapsuleSurfaceModifier: ViewModifier {
     let isHovering: Bool
     let isActive: Bool
 
+    @AppStorage("useLiquidGlassControls") private var useLiquidGlassControls = true
+
     private var shouldShowGlass: Bool {
         switch variant {
         case .glass: true
@@ -42,7 +44,7 @@ private struct GlassCapsuleSurfaceModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if useLiquidGlassControls, #available(macOS 26.0, *) {
             content
                 .glassEffect(shouldShowGlass ? .regular.interactive() : .identity, in: .capsule)
         } else {
@@ -95,6 +97,7 @@ struct AppButton<Label: View>: View {
     private let label: Label
 
     @State private var isHovering = false
+    @AppStorage("useLiquidGlassControls") private var useLiquidGlassControls = true
 
     init(
         variant: AppButtonVariant = .glass,
@@ -149,7 +152,7 @@ struct AppButton<Label: View>: View {
                 }
             }
             .glassCapsuleSurface(.ghost, isHovering: isHovering && !isDisabled)
-        } else if #available(macOS 26.0, *) {
+        } else if useLiquidGlassControls, #available(macOS 26.0, *) {
             let glassControlSize: ControlSize = (size == .small) ? .small : .large
             switch variant {
             case .glass, .ghost:
@@ -158,6 +161,7 @@ struct AppButton<Label: View>: View {
                         .foregroundStyle(.primary)
                 }
                 .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
                 .controlSize(glassControlSize)
                 .disabled(isDisabled)
             case .prominent:
@@ -165,6 +169,7 @@ struct AppButton<Label: View>: View {
                     buttonContent
                 }
                 .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
                 .controlSize(glassControlSize)
                 .disabled(isDisabled)
             case .destructive:

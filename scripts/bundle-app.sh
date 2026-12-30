@@ -18,8 +18,8 @@ swift build --arch arm64 -c "${CONFIG}" \
 BIN_PATH="$(swift build --arch arm64 -c "${CONFIG}" --show-bin-path)/${APP_NAME}"
 BUNDLE_RES_PATH="$(swift build --arch arm64 -c "${CONFIG}" --show-bin-path)/${APP_NAME}_${APP_NAME}.bundle"
 
-rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
+rm -rf "${RESOURCES_DIR}/${APP_NAME}_${APP_NAME}.bundle"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 cp "${ROOT_DIR}/resources/Info.plist" "${CONTENTS_DIR}/Info.plist"

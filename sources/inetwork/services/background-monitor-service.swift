@@ -22,6 +22,11 @@ enum BackgroundMonitorService {
         return service.status == .requiresApproval
     }
 
+    static var isEnabledInSystemSettings: Bool {
+        guard isRunningInAppBundle else { return false }
+        return service.status == .enabled
+    }
+
     static func openSystemSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }
@@ -35,7 +40,9 @@ enum BackgroundMonitorService {
                 try? service.register()
             }
         } else {
-            if service.status == .enabled || service.status == .requiresApproval {
+            // Only unregister if actively enabled; if .requiresApproval, keep the entry
+            // visible in System Settings so the user can re-enable it there.
+            if service.status == .enabled {
                 try? service.unregister()
             }
         }
@@ -57,5 +64,49 @@ enum BackgroundMonitorService {
         process.waitUntilExit()
 
         try? FileManager.default.removeItem(at: legacyURL)
+    }
+}
+
+/// Manages macOS "Open at Login" (`SMAppService.mainApp`) so iNetwork appears natively
+/// under System Settings -> General -> Login Items & Extensions.
+@MainActor
+enum LaunchAtLoginService {
+    private static let initializedKey = "hasInitializedLaunchAtLogin"
+
+    private static var isRunningInAppBundle: Bool {
+        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+    }
+
+    static var isEnabled: Bool {
+        guard isRunningInAppBundle else { return false }
+        return SMAppService.mainApp.status == .enabled
+    }
+
+    /// Registers Open at Login by default on first launch, without overriding the user's choice later.
+    static func registerDefaultOnFirstLaunchIfNeeded() {
+        guard isRunningInAppBundle else { return }
+        guard !UserDefaults.standard.bool(forKey: initializedKey) else { return }
+        UserDefaults.standard.set(true, forKey: initializedKey)
+        if SMAppService.mainApp.status != .enabled {
+            try? SMAppService.mainApp.register()
+        }
+    }
+
+    static func setEnabled(_ enabled: Bool) throws {
+        guard isRunningInAppBundle else { return }
+        if enabled {
+            if SMAppService.mainApp.status != .enabled {
+                try SMAppService.mainApp.register()
+            }
+        } else {
+            do {
+                try SMAppService.mainApp.unregister()
+            } catch {
+                // If already unregistered, treat as success.
+                if SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval {
+                    throw error
+                }
+            }
+        }
     }
 }
