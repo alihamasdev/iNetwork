@@ -349,7 +349,7 @@ struct AppSelect<Option: Hashable>: View {
         let fontSize: CGFloat = (size == .small) ? 12 : 13
 
         Menu {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+            ForEach(options, id: \.value) { option in
                 Button {
                     selection = option.value
                 } label: {
@@ -455,7 +455,7 @@ struct AppManualSelect: View {
         let fontSize: CGFloat = (size == .small) ? 12 : 13
 
         return Menu {
-            ForEach(Array(presets.enumerated()), id: \.offset) { _, option in
+            ForEach(presets, id: \.value) { option in
                 Button {
                     isManualMode = false
                     isInputFocused = false
@@ -559,7 +559,7 @@ struct AppManualSelect: View {
         manualText = value > 0 ? "\(value)" : ""
         isHovering = false
         isManualMode = true
-        DispatchQueue.main.async {
+        Task {
             isInputFocused = true
         }
     }
@@ -617,14 +617,14 @@ struct AppPrefixedManualSelect: View {
             Button("Manual…") {
                 isHovering = false
                 isManualMode = true
-                DispatchQueue.main.async {
+                Task {
                     isInputFocused = true
                 }
             }
 
             Divider()
 
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+            ForEach(options, id: \.value) { option in
                 Button {
                     isManualMode = false
                     isInputFocused = false
@@ -702,7 +702,7 @@ struct AppPrefixedManualSelect: View {
                     .padding(.horizontal, 6)
 
                 Menu {
-                    ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                    ForEach(options, id: \.value) { option in
                         Button {
                             isManualMode = false
                             isInputFocused = false
@@ -782,39 +782,6 @@ struct BandwidthLimitSelect: View {
     }
 }
 
-// MARK: - Menu Helpers & Anchor Capture (Used by SortableColumnHeader)
-
-final class MenuActionCoordinator<Option: Hashable>: NSObject {
-    let options: [SelectOption<Option>]
-    let onPick: (Option) -> Void
-
-    init(options: [SelectOption<Option>], onPick: @escaping (Option) -> Void) {
-        self.options = options
-        self.onPick = onPick
-    }
-
-    @objc func picked(_ sender: NSMenuItem) {
-        guard options.indices.contains(sender.tag) else { return }
-        onPick(options[sender.tag].value)
-    }
-}
-
-struct AnchorCaptureView: NSViewRepresentable {
-    @Binding var view: NSView?
-
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async { self.view = v }
-        return v
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if view !== nsView {
-            DispatchQueue.main.async { self.view = nsView }
-        }
-    }
-}
-
 // MARK: - Reusable Sortable Table Column Header (Single-Click)
 
 enum SortDirection: String, CaseIterable, Sendable {
@@ -837,17 +804,25 @@ struct SortableColumnHeader<Column: Hashable>: View {
     var alignment: Alignment = .center
     let onSelect: (Column, SortDirection) -> Void
 
-    @State private var anchorView: NSView?
     @State private var hovering = false
-    @State private var isOpen = false
 
     private var isActive: Bool {
         activeColumn == column
     }
 
     var body: some View {
-        Button {
-            openSortMenu()
+        Menu {
+            ForEach(SortDirection.allCases, id: \.self) { option in
+                Button {
+                    onSelect(column, option)
+                } label: {
+                    if isActive && direction == option {
+                        Label(option.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(option.rawValue)
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 4) {
                 Text(title)
@@ -865,44 +840,18 @@ struct SortableColumnHeader<Column: Hashable>: View {
             .padding(.vertical, 3)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.primary.opacity(isOpen ? 0.10 : hovering ? 0.06 : 0))
+                    .fill(Color.primary.opacity(hovering ? 0.06 : 0))
             )
-            .background(AnchorCaptureView(view: $anchorView))
             .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
         .buttonStyle(.plain)
+        .fixedSize()
         .frame(maxWidth: .infinity, alignment: alignment)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help("Click to sort by \(title)")
-    }
-
-    @MainActor
-    private func openSortMenu() {
-        guard let anchor = anchorView else { return }
-        let menu = NSMenu()
-        let options: [SelectOption<SortDirection>] = [
-            SelectOption("Ascending Order", value: .ascending),
-            SelectOption("Descending Order", value: .descending)
-        ]
-        let coordinator = MenuActionCoordinator<SortDirection>(options: options) { picked in
-            onSelect(column, picked)
-        }
-        objc_setAssociatedObject(menu, "coordinator", coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-
-        for (index, option) in options.enumerated() {
-            let item = NSMenuItem(title: option.title, action: #selector(MenuActionCoordinator<SortDirection>.picked(_:)), keyEquivalent: "")
-            item.target = coordinator
-            item.tag = index
-            item.state = (isActive && direction == option.value) ? .on : .off
-            menu.addItem(item)
-        }
-
-        isOpen = true
-        let originY: CGFloat = anchor.isFlipped ? (anchor.bounds.height + 4) : -4
-        let origin = NSPoint(x: 0, y: originY)
-        menu.popUp(positioning: nil, at: origin, in: anchor)
-        isOpen = false
     }
 }
 
@@ -966,6 +915,7 @@ struct AppInput: View {
     @State private var isHovering = false
     @State private var isRevealed = false
     @State private var didCopy = false
+    @State private var copyResetTask: Task<Void, Never>?
     @FocusState private var isFocused: Bool
 
     init(
@@ -1109,6 +1059,10 @@ struct AppInput: View {
             }
         }
         .glassCapsuleSurface(variant, isHovering: isHovering, isActive: isFocused)
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+        }
     }
 
     private var insetSeparator: some View {
@@ -1123,8 +1077,10 @@ struct AppInput: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         didCopy = true
-        Task {
+        copyResetTask?.cancel()
+        copyResetTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
             didCopy = false
         }
     }
@@ -1138,7 +1094,7 @@ struct GlassTrack<Option: Hashable>: View {
 
     var body: some View {
         let picker = Picker("", selection: $selection) {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+            ForEach(options, id: \.value) { option in
                 Text(option.title)
                     .tag(option.value)
             }

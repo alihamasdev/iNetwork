@@ -1,6 +1,6 @@
 import Foundation
 
-final class OuiVendorService: Sendable {
+nonisolated final class OuiVendorService: Sendable {
     static let shared = OuiVendorService()
     private let vendors: [String: String]
 

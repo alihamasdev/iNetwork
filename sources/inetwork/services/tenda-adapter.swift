@@ -5,6 +5,7 @@ actor TendaRouterAdapter: RouterAdapter {
     private(set) var host: String
     private var password: String?
     private let session: URLSession
+    private let decoder = JSONDecoder()
 
     init(host: String = AppConfig.defaultRouterHost, password: String? = nil) {
         self.host = host
@@ -29,7 +30,6 @@ actor TendaRouterAdapter: RouterAdapter {
             modules: "internetStatus,deviceStatistics"
         )
 
-        let decoder = JSONDecoder()
         guard let statusPayload = try? decoder.decode(TendaStatusResponse.self, from: rawStatus) else {
             throw RouterError.invalidResponse(endpoint: "getStatus")
         }
@@ -60,7 +60,6 @@ actor TendaRouterAdapter: RouterAdapter {
             modules: "localhost,onlineList,blackList"
         )
 
-        let decoder = JSONDecoder()
         guard let qosPayload = try? decoder.decode(TendaQosResponse.self, from: rawQos) else {
             throw RouterError.invalidResponse(endpoint: "getQos")
         }
@@ -121,7 +120,6 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getQos",
             modules: "localhost,onlineList,blackList"
         )
-        let decoder = JSONDecoder()
         guard let qosPayload = try? decoder.decode(TendaQosResponse.self, from: rawQos) else {
             throw RouterError.invalidResponse(endpoint: "getQos")
         }
@@ -191,7 +189,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getWifi",
             modules: "wifiEn,wifiBasicCfg,wifiAdvCfg,wifiPower"
         )
-        guard let payload = try? JSONDecoder().decode(TendaWifiResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaWifiResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getWifi")
         }
 
@@ -236,7 +234,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getWAN",
             modules: "lanCfg,wanBasicCfg,wanAdvCfg,internetStatus"
         )
-        guard let payload = try? JSONDecoder().decode(TendaWanResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaWanResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getWAN")
         }
 
@@ -263,7 +261,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getWAN",
             modules: "lanCfg,wanBasicCfg,wanAdvCfg,internetStatus"
         )
-        guard let payload = try? JSONDecoder().decode(TendaWanResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaWanResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getWAN")
         }
 
@@ -362,7 +360,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getWAN",
             modules: "internetStatus"
         )
-        guard let payload = try? JSONDecoder().decode(TendaWanResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaWanResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getWAN")
         }
         return InternetConnectionStatus(
@@ -431,7 +429,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getNAT",
             modules: "staticIPList,lanCfg"
         )
-        guard let payload = try? JSONDecoder().decode(TendaNatResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaNatResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getNAT")
         }
 
@@ -480,7 +478,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getNAT",
             modules: "portList,lanCfg"
         )
-        guard let payload = try? JSONDecoder().decode(TendaPortListResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaPortListResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getNAT")
         }
 
@@ -536,13 +534,13 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getSysTools",
             modules: "remoteWeb,lanCfg"
         )
-        guard let sysPayload = try? JSONDecoder().decode(TendaRemoteWebResponse.self, from: sysData) else {
+        guard let sysPayload = try? decoder.decode(TendaRemoteWebResponse.self, from: sysData) else {
             throw RouterError.invalidResponse(endpoint: "getSysTools")
         }
 
         var wanIP = ""
         if let wanData = try? await performGET(path: "/goform/getWAN", modules: "wanBasicCfg"),
-           let wanPayload = try? JSONDecoder().decode(TendaWanResponse.self, from: wanData) {
+           let wanPayload = try? decoder.decode(TendaWanResponse.self, from: wanData) {
             wanIP = (wanPayload.wanBasicCfg?.wanIP ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
@@ -590,7 +588,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getSysTools",
             modules: "softWare,wifiRelay"
         )
-        guard let payload = try? JSONDecoder().decode(TendaSoftwareResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaSoftwareResponse.self, from: data) else {
             throw RouterError.invalidResponse(endpoint: "getSysTools")
         }
 
@@ -626,7 +624,7 @@ actor TendaRouterAdapter: RouterAdapter {
             path: "/goform/getSysTools",
             modules: "loginAuth"
         )
-        guard let payload = try? JSONDecoder().decode(TendaLoginAuthResponse.self, from: data) else {
+        guard let payload = try? decoder.decode(TendaLoginAuthResponse.self, from: data) else {
             return false
         }
         return (payload.loginAuth?.hasLoginPwd ?? "false").lowercased() == "true"
@@ -1001,36 +999,36 @@ actor TendaRouterAdapter: RouterAdapter {
 
 // MARK: - Tenda F3 Raw JSON Decodables
 
-private struct TendaStatusResponse: Decodable {
+nonisolated private struct TendaStatusResponse: Decodable {
     let internetStatus: TendaInternetStatus?
     let deviceStastics: TendaDeviceStats?
 }
 
-private struct TendaInternetStatus: Decodable {
+nonisolated private struct TendaInternetStatus: Decodable {
     let wanConnectStatus: String?
     let newLanIP: String?
     let lanWanIPConflict: String?
 }
 
-private struct TendaDeviceStats: Decodable {
+nonisolated private struct TendaDeviceStats: Decodable {
     let statusOnlineNumber: String?
     let statusBlackNum: String?
     let statusUpSpeed: String?
     let statusDownSpeed: String?
 }
 
-private struct TendaQosResponse: Decodable {
+nonisolated private struct TendaQosResponse: Decodable {
     let localhost: TendaLocalhost?
     let onlineList: [TendaQosDeviceItem]?
     let blackList: [TendaQosDeviceItem]?
 }
 
-private struct TendaLocalhost: Decodable {
+nonisolated private struct TendaLocalhost: Decodable {
     let localhost: String?
     let lanMask: String?
 }
 
-private struct TendaQosDeviceItem: Decodable {
+nonisolated private struct TendaQosDeviceItem: Decodable {
     let qosListHostname: String?
     let qosListRemark: String?
     let qosListIP: String?
@@ -1043,25 +1041,25 @@ private struct TendaQosDeviceItem: Decodable {
     let qosListAccess: String?
 }
 
-private struct TendaWifiResponse: Decodable {
+nonisolated private struct TendaWifiResponse: Decodable {
     let wifiEn: TendaWifiEn?
     let wifiBasicCfg: TendaWifiBasicCfg?
     let wifiAdvCfg: TendaWifiAdvCfg?
     let wifiPower: TendaWifiPower?
 }
 
-private struct TendaWifiEn: Decodable {
+nonisolated private struct TendaWifiEn: Decodable {
     let wifiEn: String?
 }
 
-private struct TendaWifiBasicCfg: Decodable {
+nonisolated private struct TendaWifiBasicCfg: Decodable {
     let wifiHideSSID: String?
     let wifiSSID: String?
     let wifiSecurityMode: String?
     let wifiPwd: String?
 }
 
-private struct TendaWifiAdvCfg: Decodable {
+nonisolated private struct TendaWifiAdvCfg: Decodable {
     let wifiMode: String?
     let wifiChannel: String?
     let wifiChannelCurrent: String?
@@ -1069,18 +1067,18 @@ private struct TendaWifiAdvCfg: Decodable {
     let wifiBandwidthCurrent: String?
 }
 
-private struct TendaWifiPower: Decodable {
+nonisolated private struct TendaWifiPower: Decodable {
     let wifiPower: String?
 }
 
-private struct TendaWanResponse: Decodable {
+nonisolated private struct TendaWanResponse: Decodable {
     let lanCfg: TendaLanCfg?
     let wanBasicCfg: TendaWanBasicCfg?
     let wanAdvCfg: TendaWanAdvCfg?
     let internetStatus: TendaInternetStatus?
 }
 
-private struct TendaLanCfg: Decodable {
+nonisolated private struct TendaLanCfg: Decodable {
     let lanIP: String?
     let lanMask: String?
     let dhcpEn: String?
@@ -1090,7 +1088,7 @@ private struct TendaLanCfg: Decodable {
     let lanDns2: String?
 }
 
-private struct TendaWanBasicCfg: Decodable {
+nonisolated private struct TendaWanBasicCfg: Decodable {
     let wanType: String?
     let wanIP: String?
     let wanMask: String?
@@ -1111,7 +1109,7 @@ private struct TendaWanBasicCfg: Decodable {
     }
 }
 
-private struct TendaWanStaticCfg: Decodable {
+nonisolated private struct TendaWanStaticCfg: Decodable {
     let wanIP: String?
     let wanMask: String?
     let wanGateway: String?
@@ -1120,11 +1118,11 @@ private struct TendaWanStaticCfg: Decodable {
     let wanMtu: String?
 }
 
-private struct TendaWanDhcpCfg: Decodable {
+nonisolated private struct TendaWanDhcpCfg: Decodable {
     let wanMtu: String?
 }
 
-private struct TendaWanPPPoECfg: Decodable {
+nonisolated private struct TendaWanPPPoECfg: Decodable {
     let wanPPPoEUser: String?
     let wanPPPoEPwd: String?
     let wanMtu: String?
@@ -1132,7 +1130,7 @@ private struct TendaWanPPPoECfg: Decodable {
     let wanServerName: String?
 }
 
-private struct TendaWanPPPoE2Cfg: Decodable {
+nonisolated private struct TendaWanPPPoE2Cfg: Decodable {
     let wanPPPoEUser: String?
     let wanPPPoEPwd: String?
     let wanMtu: String?
@@ -1146,7 +1144,7 @@ private struct TendaWanPPPoE2Cfg: Decodable {
     let manualSecondaryDns: String?
 }
 
-private struct TendaWanTunnelCfg: Decodable {
+nonisolated private struct TendaWanTunnelCfg: Decodable {
     let pptpServerAddr: String?
     let pptpUserName: String?
     let pptpUserPassword: String?
@@ -1162,63 +1160,63 @@ private struct TendaWanTunnelCfg: Decodable {
     let manualSecondaryDns: String?
 }
 
-private struct TendaWanAdvCfg: Decodable {
+nonisolated private struct TendaWanAdvCfg: Decodable {
     let wanMTU: String?
     let wanMTUCurrent: String?
     let macHost: String?
 }
 
-private struct TendaLoginAuthResponse: Decodable {
+nonisolated private struct TendaLoginAuthResponse: Decodable {
     let loginAuth: TendaLoginAuth?
 }
 
-private struct TendaLoginAuth: Decodable {
+nonisolated private struct TendaLoginAuth: Decodable {
     let hasLoginPwd: String?
 }
 
-private struct TendaRemoteWebResponse: Decodable {
+nonisolated private struct TendaRemoteWebResponse: Decodable {
     let remoteWeb: TendaRemoteWeb?
     let lanCfg: TendaLanCfg?
 }
 
-private struct TendaRemoteWeb: Decodable {
+nonisolated private struct TendaRemoteWeb: Decodable {
     let remoteWebEn: String?
     let remoteWebType: String?
     let remoteWebIP: String?
     let remoteWebPort: String?
 }
 
-private struct TendaSoftwareResponse: Decodable {
+nonisolated private struct TendaSoftwareResponse: Decodable {
     let softWare: TendaSoftWare?
     let wifiRelay: TendaWifiRelay?
 }
 
-private struct TendaSoftWare: Decodable {
+nonisolated private struct TendaSoftWare: Decodable {
     let softVersion: String?
     let autoMaintenanceEn: String?
 }
 
-private struct TendaWifiRelay: Decodable {
+nonisolated private struct TendaWifiRelay: Decodable {
     let wifiRelayType: String?
 }
 
-private struct TendaNatResponse: Decodable {
+nonisolated private struct TendaNatResponse: Decodable {
     let staticIPList: [TendaStaticIPItem]?
     let lanCfg: TendaLanCfg?
 }
 
-private struct TendaStaticIPItem: Decodable {
+nonisolated private struct TendaStaticIPItem: Decodable {
     let staticIP: String?
     let staticMac: String?
     let staticRemark: String?
 }
 
-private struct TendaPortListResponse: Decodable {
+nonisolated private struct TendaPortListResponse: Decodable {
     let portList: [TendaPortListItem]?
     let lanCfg: TendaLanCfg?
 }
 
-private struct TendaPortListItem: Decodable {
+nonisolated private struct TendaPortListItem: Decodable {
     let portListIntranetIP: String?
     let portListIntranetPort: String?
     let portListExtranetPort: String?

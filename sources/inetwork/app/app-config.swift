@@ -8,7 +8,7 @@ enum SpeedUnit: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
-enum AppConfig {
+nonisolated enum AppConfig {
     static let defaultRouterHost = "192.168.0.1"
     static let tendaUnlimitedKBps = 38_528
     static let speedLimitPresetsKBps = [64, 128, 256, 512, 1024]
@@ -19,7 +19,7 @@ enum AppConfig {
     static let maxPersistedEvents = 500
 }
 
-enum NetworkFormatting {
+nonisolated enum NetworkFormatting {
     static func normalizeMAC(_ raw: String) -> String {
         let cleaned = raw
             .trimmingCharacters(in: .whitespacesAndNewlines)

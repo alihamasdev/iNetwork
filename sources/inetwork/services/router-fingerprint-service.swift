@@ -153,20 +153,22 @@ enum RouterFingerprintService {
         case unreachable
     }
 
-    private static func probeHTTP(host: String) async -> HTTPProbeResult {
-        guard let url = URL(string: "http://\(host)/") else { return .unreachable }
-
+    private static let probeSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 3
         config.timeoutIntervalForResource = 4
-        let session = URLSession(configuration: config)
+        return URLSession(configuration: config)
+    }()
+
+    private static func probeHTTP(host: String) async -> HTTPProbeResult {
+        guard let url = URL(string: "http://\(host)/") else { return .unreachable }
 
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.cachePolicy = .reloadIgnoringLocalCacheData
 
         do {
-            let (data, response) = try await session.data(for: req)
+            let (data, response) = try await probeSession.data(for: req)
             let http = response as? HTTPURLResponse
             let server = (http?.value(forHTTPHeaderField: "Server") ?? "")
             let setCookie = (http?.value(forHTTPHeaderField: "Set-Cookie") ?? "")

@@ -241,14 +241,9 @@ struct RemoteAccessView: View {
             }
         }
         .task {
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    await store.loadRemoteAccessSettings()
-                }
-                group.addTask {
-                    await fetchPublicIP()
-                }
-            }
+            async let loadSettings: Void = store.loadRemoteAccessSettings()
+            async let loadIP: Void = fetchPublicIP()
+            _ = await (loadSettings, loadIP)
             syncDraftFromStore()
         }
         .onChange(of: store.remoteAccessSettings) { oldValue, newValue in
@@ -303,6 +298,13 @@ struct RemoteAccessView: View {
         }
     }
 
+    private static let publicIPSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 4
+        config.timeoutIntervalForResource = 5
+        return URLSession(configuration: config)
+    }()
+
     private func fetchPublicIP() async {
         isLoadingPublicIP = true
         defer { isLoadingPublicIP = false }
@@ -312,15 +314,10 @@ struct RemoteAccessView: View {
             "https://ifconfig.me/ip"
         ]
 
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 4
-        config.timeoutIntervalForResource = 5
-        let session = URLSession(configuration: config)
-
         for rawURL in endpoints {
             guard let url = URL(string: rawURL) else { continue }
             do {
-                let (data, response) = try await session.data(from: url)
+                let (data, response) = try await Self.publicIPSession.data(from: url)
                 guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
                       let text = String(data: data, encoding: .utf8) else { continue }
                 let candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)

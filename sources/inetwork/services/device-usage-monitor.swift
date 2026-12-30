@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 import Observation
+import Synchronization
 
 enum DeviceUsageKind: Sendable, Equatable {
     case application
@@ -38,23 +39,29 @@ private struct RawNettopSample: Sendable {
 
 /// Resolves PIDs to their enclosing macOS `.app` bundle (rolling up helpers & XPC services)
 /// or classifies standalone binaries/daemons as `.systemDaemon`.
-private final class ProcessGroupResolver: @unchecked Sendable {
-    private var pidCache: [Int32: ResolvedProcessGroup] = [:]
-    private var appNameCache: [String: String] = [:]
+nonisolated private final class ProcessGroupResolver: Sendable {
+    private struct CacheState: Sendable {
+        var pidCache: [Int32: ResolvedProcessGroup] = [:]
+        var appNameCache: [String: String] = [:]
+    }
+
+    private let state = Mutex(CacheState())
 
     func resolve(pid: Int32, fallbackName: String) -> ResolvedProcessGroup {
-        if let cached = pidCache[pid] {
+        if let cached = state.withLock({ $0.pidCache[pid] }) {
             return cached
         }
 
         let resolved = computeGroup(pid: pid, fallbackName: fallbackName)
-        pidCache[pid] = resolved
+        state.withLock { $0.pidCache[pid] = resolved }
         return resolved
     }
 
     func prune(keeping activePIDs: Set<Int32>) {
-        if pidCache.count > 400 {
-            pidCache = pidCache.filter { activePIDs.contains($0.key) }
+        state.withLock { cache in
+            if cache.pidCache.count > 400 {
+                cache.pidCache = cache.pidCache.filter { activePIDs.contains($0.key) }
+            }
         }
     }
 
@@ -140,7 +147,7 @@ private final class ProcessGroupResolver: @unchecked Sendable {
     }
 
     private func displayNameForApp(at appPath: String) -> String {
-        if let cached = appNameCache[appPath] {
+        if let cached = state.withLock({ $0.appNameCache[appPath] }) {
             return cached
         }
         let url = URL(fileURLWithPath: appPath)
@@ -158,23 +165,26 @@ private final class ProcessGroupResolver: @unchecked Sendable {
         } else {
             name = url.deletingPathExtension().lastPathComponent
         }
-        appNameCache[appPath] = name
+        state.withLock { $0.appNameCache[appPath] = name }
         return name
     }
 }
 
-/// Encapsulates incremental CSV parsing on a dedicated serial queue (never accessed concurrently).
-private final class NettopStreamParser: @unchecked Sendable {
+/// Encapsulates incremental CSV parsing with Mutex-protected state (compiler-verified Sendable).
+nonisolated private final class NettopStreamParser: Sendable {
+    private struct ParserState {
+        var lineBuffer = Data()
+        var tickIndex = 0
+        var currentTickRows: [RawNettopSample] = []
+        var lastTickFlushedAt: Date?
+        var pendingFlushTask: Task<Void, Never>?
+        var isCancelled = false
+    }
+
     private let queue: DispatchQueue
     private let intervalSeconds: Int
     private let onTick: @Sendable ([RawNettopSample], TimeInterval, Bool) -> Void
-
-    private var lineBuffer = Data()
-    private var tickIndex = 0
-    private var currentTickRows: [RawNettopSample] = []
-    private var lastTickFlushedAt: Date?
-    private var pendingFlushWorkItem: DispatchWorkItem?
-    private var isCancelled = false
+    private let state = Mutex(ParserState())
 
     init(
         queue: DispatchQueue,
@@ -187,10 +197,10 @@ private final class NettopStreamParser: @unchecked Sendable {
     }
 
     func cancel() {
-        queue.async { [weak self] in
-            self?.isCancelled = true
-            self?.pendingFlushWorkItem?.cancel()
-            self?.pendingFlushWorkItem = nil
+        state.withLock { s in
+            s.isCancelled = true
+            s.pendingFlushTask?.cancel()
+            s.pendingFlushTask = nil
         }
     }
 
@@ -201,14 +211,22 @@ private final class NettopStreamParser: @unchecked Sendable {
     }
 
     private func consume(_ data: Data) {
-        guard !isCancelled else { return }
-        lineBuffer.append(data)
-        while let newlineRange = lineBuffer.firstRange(of: Data([0x0A])) {
-            let lineData = lineBuffer.subdata(in: lineBuffer.startIndex..<newlineRange.lowerBound)
-            lineBuffer.removeSubrange(lineBuffer.startIndex...newlineRange.lowerBound)
-            if let str = String(data: lineData, encoding: .utf8) {
-                handleLine(str)
+        let lines: [String] = state.withLock { s in
+            guard !s.isCancelled else { return [] }
+            s.lineBuffer.append(data)
+            var extracted: [String] = []
+            while let newlineRange = s.lineBuffer.firstRange(of: Data([0x0A])) {
+                let lineData = s.lineBuffer.subdata(in: s.lineBuffer.startIndex..<newlineRange.lowerBound)
+                s.lineBuffer.removeSubrange(s.lineBuffer.startIndex...newlineRange.lowerBound)
+                if let str = String(data: lineData, encoding: .utf8) {
+                    extracted.append(str)
+                }
             }
+            return extracted
+        }
+
+        for line in lines {
+            handleLine(line)
         }
     }
 
@@ -217,53 +235,66 @@ private final class NettopStreamParser: @unchecked Sendable {
         guard !line.isEmpty else { return }
 
         if line.hasPrefix(",bytes_in,bytes_out") {
-            if tickIndex > 0 && !currentTickRows.isEmpty {
+            let shouldFlush: Bool = state.withLock { s in
+                s.tickIndex > 0 && !s.currentTickRows.isEmpty
+            }
+            if shouldFlush {
                 flushCurrentTick()
             }
-            tickIndex += 1
-            if tickIndex == 1 {
-                lastTickFlushedAt = Date()
+            state.withLock { s in
+                s.tickIndex += 1
+                if s.tickIndex == 1 {
+                    s.lastTickFlushedAt = Date()
+                }
             }
             return
         }
 
-        if let sample = Self.parseLine(line) {
-            currentTickRows.append(sample)
-        }
-
-        // Flush right after nettop finishes writing this tick's burst over PTY (~1–2ms)
-        pendingFlushWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
+        let sample = Self.parseLine(line)
+        let flushTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(40))
+            guard !Task.isCancelled else { return }
             self?.flushCurrentTick()
         }
-        pendingFlushWorkItem = workItem
-        queue.asyncAfter(deadline: .now() + 0.04, execute: workItem)
+        state.withLock { s in
+            if let sample {
+                s.currentTickRows.append(sample)
+            }
+            s.pendingFlushTask?.cancel()
+            s.pendingFlushTask = flushTask
+        }
     }
 
     private func flushCurrentTick() {
-        guard !isCancelled else { return }
-        pendingFlushWorkItem?.cancel()
-        pendingFlushWorkItem = nil
+        let payload: ([RawNettopSample], TimeInterval, Bool)? = state.withLock { s in
+            guard !s.isCancelled else { return nil }
+            s.pendingFlushTask?.cancel()
+            s.pendingFlushTask = nil
 
-        guard tickIndex >= 1, !currentTickRows.isEmpty else {
-            currentTickRows.removeAll(keepingCapacity: true)
-            return
+            guard s.tickIndex >= 1, !s.currentTickRows.isEmpty else {
+                s.currentTickRows.removeAll(keepingCapacity: true)
+                return nil
+            }
+
+            let isBaseline = (s.tickIndex == 1)
+            let now = Date()
+            let elapsed: TimeInterval
+            if isBaseline {
+                s.lastTickFlushedAt = now
+                elapsed = Double(intervalSeconds)
+            } else {
+                elapsed = max(0.5, now.timeIntervalSince(s.lastTickFlushedAt ?? now.addingTimeInterval(-Double(intervalSeconds))))
+                s.lastTickFlushedAt = now
+            }
+
+            let batch = s.currentTickRows
+            s.currentTickRows.removeAll(keepingCapacity: true)
+            return (batch, elapsed, isBaseline)
         }
 
-        let isBaseline = (tickIndex == 1)
-        let now = Date()
-        let elapsed: TimeInterval
-        if isBaseline {
-            lastTickFlushedAt = now
-            elapsed = Double(intervalSeconds)
-        } else {
-            elapsed = max(0.5, now.timeIntervalSince(lastTickFlushedAt ?? now.addingTimeInterval(-Double(intervalSeconds))))
-            lastTickFlushedAt = now
+        if let (batch, elapsed, isBaseline) = payload {
+            onTick(batch, elapsed, isBaseline)
         }
-
-        let batch = currentTickRows
-        currentTickRows.removeAll(keepingCapacity: true)
-        onTick(batch, elapsed, isBaseline)
     }
 
     private static func parseLine(_ line: String) -> RawNettopSample? {
@@ -291,12 +322,15 @@ private final class NettopStreamParser: @unchecked Sendable {
 
 /// Manages a background `/usr/bin/nettop` process attached to a PTY so libc line-buffers stdout
 /// and flushes every delta tick immediately (avoiding 4 KB pipe block-buffering stalls).
-private final class NettopProcessController: @unchecked Sendable {
-    private let lock = NSLock()
-    private var process: Process?
-    private var masterHandle: FileHandle?
-    private var parser: NettopStreamParser?
-    private var isStopped = false
+nonisolated private final class NettopProcessController: Sendable {
+    private struct ControllerState {
+        var process: Process?
+        var masterHandle: FileHandle?
+        var parser: NettopStreamParser?
+        var isStopped = false
+    }
+
+    private let state = Mutex(ControllerState())
 
     func start(
         intervalSeconds: Int,
@@ -337,12 +371,12 @@ private final class NettopProcessController: @unchecked Sendable {
             onTick: onTick
         )
 
-        lock.lock()
-        isStopped = false
-        process = proc
-        masterHandle = readHandle
-        parser = streamParser
-        lock.unlock()
+        state.withLock { s in
+            s.isStopped = false
+            s.process = proc
+            s.masterHandle = readHandle
+            s.parser = streamParser
+        }
 
         do {
             try proc.run()
@@ -364,9 +398,7 @@ private final class NettopProcessController: @unchecked Sendable {
                 return
             }
             guard let self else { return }
-            self.lock.lock()
-            let stopped = self.isStopped
-            self.lock.unlock()
+            let stopped = self.state.withLock(\.isStopped)
             if stopped {
                 handle.readabilityHandler = nil
                 return
@@ -376,22 +408,21 @@ private final class NettopProcessController: @unchecked Sendable {
     }
 
     func stop() {
-        lock.lock()
-        isStopped = true
-        let proc = process
-        let handle = masterHandle
-        let activeParser = parser
-        process = nil
-        masterHandle = nil
-        parser = nil
-        lock.unlock()
+        let resources = state.withLock { s -> (Process?, FileHandle?, NettopStreamParser?) in
+            s.isStopped = true
+            let result = (s.process, s.masterHandle, s.parser)
+            s.process = nil
+            s.masterHandle = nil
+            s.parser = nil
+            return result
+        }
 
-        activeParser?.cancel()
-        handle?.readabilityHandler = nil
-        if let proc, proc.isRunning {
+        resources.2?.cancel()
+        resources.1?.readabilityHandler = nil
+        if let proc = resources.0, proc.isRunning {
             proc.terminate()
         }
-        try? handle?.close()
+        try? resources.1?.close()
     }
 }
 

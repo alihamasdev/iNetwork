@@ -128,7 +128,7 @@ struct SidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             List(selection: sidebarSelection) {
-                ForEach(Array(SidebarDestination.routeGroups.enumerated()), id: \.offset) { _, group in
+                ForEach(SidebarDestination.routeGroups, id: \.self) { group in
                     Section {
                         ForEach(group, id: \.self) { route in
                             SidebarRowContent(route: route)
@@ -164,7 +164,7 @@ struct SidebarView: View {
 
     private func syncSidebarFocus(for destination: SidebarDestination) {
         let target: SidebarListFocus = (destination == .settings) ? .settings : .primary
-        DispatchQueue.main.async {
+        Task {
             focusedList = target
         }
     }

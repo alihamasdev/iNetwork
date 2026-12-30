@@ -158,7 +158,7 @@ struct StaticIPReservation: Identifiable, Sendable, Equatable {
     }
 }
 
-struct DhcpPoolConfig: Sendable, Equatable {
+nonisolated struct DhcpPoolConfig: Sendable, Equatable {
     let lanIP: String
     let prefix: String
     let startHost: Int
@@ -267,7 +267,7 @@ struct RouterManagementInfo: Sendable, Equatable {
     var isRepeaterMode: Bool
 }
 
-enum InternetConnectionType: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum InternetConnectionType: String, CaseIterable, Identifiable, Sendable {
     case pppoe = "pppoe"
     case pppoe2 = "pppoe2"
     case staticIP = "static"

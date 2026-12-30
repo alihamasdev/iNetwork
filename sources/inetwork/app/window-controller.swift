@@ -416,7 +416,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     }
 
     @objc private func openSearch(_ sender: Any?) {
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self, let toolbar = self.window?.toolbar else { return }
             self.isSearchingDevices = true
             self.searchOpenedAt = .now

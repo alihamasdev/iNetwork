@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-struct PingResult: Identifiable, Sendable {
+nonisolated struct PingResult: Identifiable, Sendable {
     let id = UUID()
     let targetName: String
     let host: String
@@ -13,7 +13,7 @@ struct PingResult: Identifiable, Sendable {
     let measuredAt: Date
 }
 
-struct ArpEntry: Identifiable, Sendable, Hashable {
+nonisolated struct ArpEntry: Identifiable, Sendable, Hashable {
     var id: String { "\(ipAddress)-\(macAddress)" }
     let ipAddress: String
     let macAddress: String
@@ -22,69 +22,62 @@ struct ArpEntry: Identifiable, Sendable, Hashable {
     let isRandomizedMAC: Bool
 }
 
-struct DiscoveredService: Identifiable, Sendable, Hashable {
+nonisolated struct DiscoveredService: Identifiable, Sendable, Hashable {
     var id: String { "\(name)-\(serviceType)" }
     let name: String
     let serviceType: String
     let domain: String
 }
 
-enum NetworkDiagnosticsService {
+nonisolated enum NetworkDiagnosticsService {
+    @concurrent
     static func runPing(targetName: String, host: String, count: Int = 4) async -> PingResult {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/sbin/ping")
-                process.arguments = ["-c", "\(count)", "-t", "5", host]
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/sbin/ping")
+        process.arguments = ["-c", "\(count)", "-t", "5", host]
 
-                let pipe = Pipe()
-                process.standardOutput = pipe
-                process.standardError = pipe
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
 
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    let output = String(data: data, encoding: .utf8) ?? ""
-                    let parsed = parsePingOutput(output, targetName: targetName, host: host)
-                    continuation.resume(returning: parsed)
-                } catch {
-                    continuation.resume(returning: PingResult(
-                        targetName: targetName,
-                        host: host,
-                        avgLatencyMs: nil,
-                        minLatencyMs: nil,
-                        maxLatencyMs: nil,
-                        packetLossPercent: 100,
-                        isReachable: false,
-                        measuredAt: .now
-                    ))
-                }
-            }
+        do {
+            try process.run()
+            process.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let output = String(data: data, encoding: .utf8) ?? ""
+            return parsePingOutput(output, targetName: targetName, host: host)
+        } catch {
+            return PingResult(
+                targetName: targetName,
+                host: host,
+                avgLatencyMs: nil,
+                minLatencyMs: nil,
+                maxLatencyMs: nil,
+                packetLossPercent: 100,
+                isReachable: false,
+                measuredAt: .now
+            )
         }
     }
 
+    @concurrent
     static func scanLocalArpTable() async -> [ArpEntry] {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/sbin/arp")
-                process.arguments = ["-an"]
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/arp")
+        process.arguments = ["-an"]
 
-                let pipe = Pipe()
-                process.standardOutput = pipe
-                process.standardError = Pipe()
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
 
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    let output = String(data: data, encoding: .utf8) ?? ""
-                    continuation.resume(returning: parseArpOutput(output))
-                } catch {
-                    continuation.resume(returning: [])
-                }
-            }
+        do {
+            try process.run()
+            process.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let output = String(data: data, encoding: .utf8) ?? ""
+            return parseArpOutput(output)
+        } catch {
+            return []
         }
     }
 
