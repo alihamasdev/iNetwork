@@ -20,7 +20,7 @@ struct UnsupportedRouterView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
 
-            AppButton("Check Again", isBusy: isChecking, isDisabled: isChecking) {
+            UI.Button("Check Again", isBusy: isChecking, isDisabled: isChecking) {
                 onRetry()
             }
             .padding(.top, 4)

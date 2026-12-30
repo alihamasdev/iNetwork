@@ -18,14 +18,14 @@ struct StaticIPView: View {
     @State private var removingMAC: String?
     @State private var actionError: String?
     @AppStorage("staticIPSortColumn") private var sortColumnRaw: String = StaticIPSortColumn.staticIP.rawValue
-    @AppStorage("staticIPSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
+    @AppStorage("staticIPSortDirection") private var sortDirectionRaw: String = UI.SortDirection.ascending.rawValue
 
     private var sortColumn: StaticIPSortColumn {
         StaticIPSortColumn(rawValue: sortColumnRaw) ?? .staticIP
     }
 
-    private var sortDirection: SortDirection {
-        SortDirection(rawValue: sortDirectionRaw) ?? .ascending
+    private var sortDirection: UI.SortDirection {
+        UI.SortDirection(rawValue: sortDirectionRaw) ?? .ascending
     }
 
     private var knownByMAC: [String: KnownDevice] {
@@ -147,7 +147,7 @@ struct StaticIPView: View {
 
     private var tableHeader: some View {
         HStack(spacing: 8) {
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Device",
                 column: StaticIPSortColumn.device,
                 activeColumn: sortColumn,
@@ -157,7 +157,7 @@ struct StaticIPView: View {
             )
             .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Static IP",
                 column: StaticIPSortColumn.staticIP,
                 activeColumn: sortColumn,
@@ -167,7 +167,7 @@ struct StaticIPView: View {
             )
             .frame(width: 126, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "MAC Address",
                 column: StaticIPSortColumn.macAddress,
                 activeColumn: sortColumn,
@@ -177,7 +177,7 @@ struct StaticIPView: View {
             )
             .frame(width: 154, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Status",
                 column: StaticIPSortColumn.status,
                 activeColumn: sortColumn,
@@ -192,7 +192,7 @@ struct StaticIPView: View {
         }
     }
 
-    private func applySort(_ column: StaticIPSortColumn, _ direction: SortDirection) {
+    private func applySort(_ column: StaticIPSortColumn, _ direction: UI.SortDirection) {
         sortColumnRaw = column.rawValue
         sortDirectionRaw = direction.rawValue
     }
@@ -300,6 +300,10 @@ struct AddStaticIPSheet: View {
         !isSaving && selectedDevice != nil && parsedOctet != nil && validationError == nil
     }
 
+    private var hasStatusBanner: Bool {
+        saveError != nil || validationError != nil || temporaryIPConflict != nil || pendingReconnectNote != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Form {
@@ -324,11 +328,11 @@ struct AddStaticIPSheet: View {
                              : "All saved devices already have a static IP reservation.")
                             .foregroundStyle(.secondary)
                     } else {
-                        SettingsRow("Device", detail: "Online or previously connected") {
-                            AppSelect(
+                        UI.SettingsRow("Device") {
+                            UI.Select(
                                 "Device",
                                 options: availableDevices.map { dev in
-                                    SelectOption(
+                                    UI.SelectOption(
                                         "\(dev.displayName) · \(dev.macAddress)",
                                         value: dev.macAddress,
                                         symbol: dev.known.category.symbolName
@@ -338,7 +342,7 @@ struct AddStaticIPSheet: View {
                             )
                         }
 
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Static IP",
                             detail: "Range: \(store.dhcpPool.startHost) – \(store.dhcpPool.endHost)"
                         ) {
@@ -376,6 +380,7 @@ struct AddStaticIPSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollDisabled(true)
             .font(.system(size: 13))
 
             Divider()
@@ -383,12 +388,12 @@ struct AddStaticIPSheet: View {
             HStack {
                 Spacer()
 
-                AppButton("Cancel") {
+                UI.Button("Cancel") {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                AppButton(
+                UI.Button(
                     "Save",
                     variant: .prominent,
                     isBusy: isSaving,
@@ -400,7 +405,7 @@ struct AddStaticIPSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 480, height: 340)
+        .frame(width: 480, height: hasStatusBanner ? 364 : 318)
         .onAppear {
             syncDefaultSelection()
         }
@@ -462,11 +467,11 @@ struct StaticIPOctetField: View {
     let prefix: String
     @Binding var octetText: String
     var placeholder: String = "100"
-    var variant: GlassSurfaceVariant = .glass
+    var variant: UI.SurfaceVariant = .glass
     var onSubmit: (() -> Void)? = nil
 
     var body: some View {
-        AppInput(
+        UI.Input(
             placeholder,
             text: $octetText,
             variant: variant,
@@ -571,7 +576,7 @@ private struct StaticIPRowView: View {
             .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
 
             // Column 2: Static IP
-            CopyableField(
+            UI.CopyableField(
                 text: reservation.ipAddress,
                 isCopyable: true,
                 font: .system(size: 12).monospacedDigit(),
@@ -580,7 +585,7 @@ private struct StaticIPRowView: View {
             .frame(width: 126, alignment: .center)
 
             // Column 3: MAC Address
-            CopyableField(
+            UI.CopyableField(
                 text: reservation.macAddress,
                 isCopyable: true,
                 font: .system(size: 11.5).monospacedDigit(),
@@ -593,7 +598,7 @@ private struct StaticIPRowView: View {
                 .frame(width: 108, alignment: .center)
 
             // Column 5: Remove
-            AppButton(
+            UI.Button(
                 "Remove",
                 variant: .destructive,
                 size: .small,
@@ -639,7 +644,7 @@ struct DeviceIPAddressCell: View {
 
         if isOnline {
             if let res = staticReservation, liveIP != "—" && res.ipAddress != liveIP {
-                CopyableField(
+                UI.CopyableField(
                     text: liveIP,
                     isCopyable: true,
                     font: .system(size: 12).monospacedDigit(),
@@ -649,7 +654,7 @@ struct DeviceIPAddressCell: View {
                     customHelp: "Pending static IP \(res.ipAddress)"
                 )
             } else if let res = staticReservation, res.ipAddress == liveIP {
-                CopyableField(
+                UI.CopyableField(
                     text: liveIP,
                     isCopyable: true,
                     font: .system(size: 12).monospacedDigit(),
@@ -659,7 +664,7 @@ struct DeviceIPAddressCell: View {
                     customHelp: "Static IP"
                 )
             } else {
-                CopyableField(
+                UI.CopyableField(
                     text: liveIP,
                     isCopyable: liveIP != "—",
                     font: .system(size: 12).monospacedDigit(),
@@ -667,7 +672,7 @@ struct DeviceIPAddressCell: View {
                 )
             }
         } else if let res = staticReservation {
-            CopyableField(
+            UI.CopyableField(
                 text: res.ipAddress,
                 isCopyable: true,
                 font: .system(size: 12).monospacedDigit(),
@@ -677,7 +682,7 @@ struct DeviceIPAddressCell: View {
                 customHelp: "Reserved static IP (offline)"
             )
         } else {
-            CopyableField(
+            UI.CopyableField(
                 text: "—",
                 isCopyable: false,
                 font: .system(size: 12).monospacedDigit(),

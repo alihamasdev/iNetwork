@@ -28,7 +28,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                SettingsRow("Open at Login", detail: "Automatically open iNetwork when you start or restart your Mac.") {
+                UI.SettingsRow("Open at Login", detail: "Automatically open iNetwork when your Mac starts.") {
                     Toggle("Open at Login", isOn: Binding(
                         get: { launchAtLogin },
                         set: { newValue in
@@ -53,7 +53,7 @@ struct SettingsView: View {
                         .foregroundStyle(.red)
                 }
 
-                SettingsRow("Show Static IP Pin", detail: "Display a pin icon next to reserved IP addresses in Devices and Saved Devices.") {
+                UI.SettingsRow("Show Static IP Pin", detail: "Display a pin icon next to reserved IP addresses in Devices and Saved Devices.") {
                     Toggle("Show Static IP Pin", isOn: Binding(
                         get: { store.showStaticIPPin },
                         set: { store.showStaticIPPin = $0 }
@@ -64,7 +64,7 @@ struct SettingsView: View {
                 }
 
                 if #available(macOS 26.0, *) {
-                    SettingsRow("Liquid Glass Controls", detail: "Use Liquid Glass styling for buttons, inputs, and selects.") {
+                    UI.SettingsRow("Liquid Glass Controls", detail: "Use Liquid Glass styling for buttons, inputs, and selects.") {
                         Toggle("Liquid Glass Controls", isOn: $useLiquidGlassControls)
                             .labelsHidden()
                             .toggleStyle(.switch)
@@ -72,25 +72,11 @@ struct SettingsView: View {
                     }
                 }
 
-                SettingsRow("Theme", detail: "Match your Mac or choose Light or Dark.") {
-                    GlassTrack(
-                        options: [
-                            ("System", AppAppearance.system),
-                            ("Light", AppAppearance.light),
-                            ("Dark", AppAppearance.dark)
-                        ],
-                        selection: Binding(
-                            get: { store.appearance },
-                            set: { store.appearance = $0 }
-                        )
-                    )
-                }
-
-                SettingsRow(
+                UI.SettingsRow(
                     "Speed Unit",
                     detail: "128 KB/s = 1 Mb/s  ·  1024 KB/s = 1 MB/s"
                 ) {
-                    GlassTrack(
+                    UI.GlassTrack(
                         options: [
                             ("Mixed", SpeedUnit.mixed),
                             ("KB/s", SpeedUnit.kBps),
@@ -105,7 +91,7 @@ struct SettingsView: View {
             }
 
             Section("Monitoring") {
-                SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
+                UI.SettingsRow("New Device Alerts", detail: "Notify when an unverified device joins your Wi-Fi, even in the background.") {
                     Toggle("New Device Alerts", isOn: Binding(
                         get: { !store.isBackgroundDisabledInSystemSettings && store.notifyOnUnknownDevice },
                         set: { newValue in
@@ -138,14 +124,14 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 12)
-                        AppButton("Open Login Items") {
+                        UI.Button("Open Login Items") {
                             BackgroundMonitorService.openSystemSettings()
                         }
                     }
                 }
 
-                SettingsRow("Live Refresh Interval", detail: "How often speeds and devices update while iNetwork is open.") {
-                    AppSelect(
+                UI.SettingsRow("Live Refresh Interval", detail: "How often speeds and devices update while iNetwork is open.") {
+                    UI.Select(
                         "Live Refresh Interval",
                         options: liveIntervalOptions,
                         selection: Binding(
@@ -155,8 +141,8 @@ struct SettingsView: View {
                     )
                 }
 
-                SettingsRow("Background Check Interval", detail: "How often iNetwork checks for new devices in the background.") {
-                    AppSelect(
+                UI.SettingsRow("Background Check Interval", detail: "How often iNetwork checks for new devices in the background.") {
+                    UI.Select(
                         "Background Check Interval",
                         options: backgroundIntervalOptions,
                         selection: Binding(

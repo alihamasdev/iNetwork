@@ -79,19 +79,6 @@ final class NetworkStore {
         }
     }
 
-    var appearance: AppAppearance = {
-        if let raw = UserDefaults.standard.string(forKey: "appAppearance"),
-           let parsed = AppAppearance(rawValue: raw) {
-            return parsed
-        }
-        return .system
-    }() {
-        didSet {
-            UserDefaults.standard.set(appearance.rawValue, forKey: "appAppearance")
-            onAppearanceChange?(appearance)
-        }
-    }
-
     var speedUnit: SpeedUnit = {
         if let raw = UserDefaults.standard.string(forKey: "speedUnit"),
            let parsed = SpeedUnit(rawValue: raw) {
@@ -104,7 +91,6 @@ final class NetworkStore {
         }
     }
 
-    var onAppearanceChange: ((AppAppearance) -> Void)?
     var onStaticIPCountChange: (() -> Void)?
     var onPortForwardingCountChange: (() -> Void)?
     var onRemoteAccessStateChange: (() -> Void)?

@@ -46,11 +46,11 @@ struct RouterManagementView: View {
             } else if let current = info {
                 Form {
                     Section {
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Reboot Router",
                             detail: "Restart your router. Connected devices will briefly disconnect."
                         ) {
-                            AppButton(
+                            UI.Button(
                                 "Reboot",
                                 variant: .destructive,
                                 isBusy: busyAction == .reboot,
@@ -61,11 +61,11 @@ struct RouterManagementView: View {
                             }
                         }
 
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Restore Factory Settings",
                             detail: "Erase all router settings and reset to factory defaults."
                         ) {
-                            AppButton(
+                            UI.Button(
                                 "Reset",
                                 variant: .destructive,
                                 isBusy: busyAction == .reset,
@@ -76,11 +76,8 @@ struct RouterManagementView: View {
                             }
                         }
 
-                        SettingsRow(
-                            "Back Up Configuration",
-                            detail: "Download a copy of your current router configuration."
-                        ) {
-                            AppButton(
+                        UI.SettingsRow("Back Up Configuration") {
+                            UI.Button(
                                 "Backup",
                                 variant: .prominent,
                                 isBusy: busyAction == .backup,
@@ -91,11 +88,8 @@ struct RouterManagementView: View {
                             }
                         }
 
-                        SettingsRow(
-                            "Restore Configuration",
-                            detail: "Upload a previously saved configuration file to your router."
-                        ) {
-                            AppButton(
+                        UI.SettingsRow("Restore Configuration") {
+                            UI.Button(
                                 "Restore",
                                 variant: .prominent,
                                 isBusy: busyAction == .restore,
@@ -106,11 +100,8 @@ struct RouterManagementView: View {
                             }
                         }
 
-                        SettingsRow(
-                            "Export System Log",
-                            detail: "Save the router's system log file to your Mac."
-                        ) {
-                            AppButton(
+                        UI.SettingsRow("Export System Log") {
+                            UI.Button(
                                 "Export",
                                 variant: .prominent,
                                 isBusy: busyAction == .exportLog,
@@ -121,11 +112,11 @@ struct RouterManagementView: View {
                             }
                         }
 
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Firmware Upgrade",
                             detail: "Current Firmware Version: \(current.firmwareVersion)"
                         ) {
-                            AppButton(
+                            UI.Button(
                                 "Browse…",
                                 isBusy: busyAction == .upgrade,
                                 isDisabled: busyAction != nil,
@@ -135,7 +126,7 @@ struct RouterManagementView: View {
                             }
                         }
 
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Automatic Maintenance",
                             detail: maintenanceDetail
                         ) {

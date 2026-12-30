@@ -139,18 +139,18 @@ struct DeviceDetailSheet: View {
                     .padding(.vertical, 8)
                     .listRowSeparator(.hidden)
 
-                    SettingsRow("Model") {
-                        AppInput("e.g., iPhone 15 Pro, Galaxy S23", text: $deviceModel)
+                    UI.SettingsRow("Model") {
+                        UI.Input("e.g., iPhone 15 Pro, Galaxy S23", text: $deviceModel)
                             .frame(width: 220)
                     }
-                    SettingsRow("Device") {
-                        AppSelect(
+                    UI.SettingsRow("Device") {
+                        UI.Select(
                             "Device",
-                            options: DeviceCategory.allCases.map { SelectOption($0.displayName, value: $0, symbol: $0.symbolName) },
+                            options: DeviceCategory.allCases.map { UI.SelectOption($0.displayName, value: $0, symbol: $0.symbolName) },
                             selection: $category
                         )
                     }
-                    SettingsRow("Trusted Device") {
+                    UI.SettingsRow("Trusted Device") {
                         Toggle("Trusted Device", isOn: $isTrusted)
                             .labelsHidden()
                             .toggleStyle(.switch)
@@ -159,8 +159,8 @@ struct DeviceDetailSheet: View {
                 }
 
                 Section("Bandwidth Control") {
-                    SettingsRow("Download Speed Limit") {
-                        BandwidthLimitSelect(
+                    UI.SettingsRow("Download Speed Limit") {
+                        UI.BandwidthLimitSelect(
                             activeLimitKBps: downloadLimitKBps,
                             presetsKBps: AppConfig.speedLimitPresetsKBps,
                             unit: store.speedUnit,
@@ -169,8 +169,8 @@ struct DeviceDetailSheet: View {
                             onSelectLimit: { downloadLimitKBps = $0 }
                         )
                     }
-                    SettingsRow("Upload Speed Limit") {
-                        BandwidthLimitSelect(
+                    UI.SettingsRow("Upload Speed Limit") {
+                        UI.BandwidthLimitSelect(
                             activeLimitKBps: uploadLimitKBps,
                             presetsKBps: AppConfig.speedLimitPresetsKBps,
                             unit: store.speedUnit,
@@ -182,7 +182,7 @@ struct DeviceDetailSheet: View {
                 }
 
                 Section("Static IP") {
-                    SettingsRow("Reserve Static IP", detail: "Always assign the same local IP to this device") {
+                    UI.SettingsRow("Reserve Static IP", detail: "Always assign the same local IP to this device.") {
                         Toggle("Reserve Static IP", isOn: $reserveStaticIP)
                             .labelsHidden()
                             .toggleStyle(.switch)
@@ -190,7 +190,7 @@ struct DeviceDetailSheet: View {
                     }
 
                     if reserveStaticIP {
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Reserved IP",
                             detail: "Range: \(store.dhcpPool.startHost) – \(store.dhcpPool.endHost)"
                         ) {
@@ -218,23 +218,23 @@ struct DeviceDetailSheet: View {
                 }
 
                 Section("Hardware Info") {
-                    SettingsRow("IP Address") {
-                        CopyableField(
+                    UI.SettingsRow("IP Address") {
+                        UI.CopyableField(
                             text: displayIPAddress,
                             isCopyable: displayIPAddress != "Offline" && displayIPAddress != "—",
                             font: .system(size: 13).monospacedDigit(),
                             alignment: .trailing
                         )
                     }
-                    SettingsRow("MAC Address") {
-                        CopyableField(
+                    UI.SettingsRow("MAC Address") {
+                        UI.CopyableField(
                             text: device.macAddress,
                             isCopyable: !device.macAddress.isEmpty,
                             font: .system(size: 13).monospacedDigit(),
                             alignment: .trailing
                         )
                     }
-                    SettingsRow("MAC Type") {
+                    UI.SettingsRow("MAC Type") {
                         Text(device.isRandomizedMAC ? "Random MAC Address" : "Device MAC Address")
                             .foregroundStyle(.secondary)
                     }
@@ -255,12 +255,12 @@ struct DeviceDetailSheet: View {
             HStack {
                 Spacer()
 
-                AppButton("Cancel") {
+                UI.Button("Cancel") {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                AppButton(
+                UI.Button(
                     "Save",
                     variant: .prominent,
                     isBusy: isSaving,

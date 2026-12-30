@@ -13,7 +13,7 @@ struct DeviceUsageView: View {
     @Binding var searchText: String
 
     @AppStorage("deviceUsageSortColumn") private var sortColumnRaw: String = CurrentUsageSortColumn.download.rawValue
-    @AppStorage("deviceUsageSortDirection") private var sortDirectionRaw: String = SortDirection.descending.rawValue
+    @AppStorage("deviceUsageSortDirection") private var sortDirectionRaw: String = UI.SortDirection.descending.rawValue
 
     private var monitor: DeviceUsageMonitor {
         store.deviceUsageMonitor
@@ -23,8 +23,8 @@ struct DeviceUsageView: View {
         CurrentUsageSortColumn(rawValue: sortColumnRaw) ?? .download
     }
 
-    private var sortDirection: SortDirection {
-        SortDirection(rawValue: sortDirectionRaw) ?? .descending
+    private var sortDirection: UI.SortDirection {
+        UI.SortDirection(rawValue: sortDirectionRaw) ?? .descending
     }
 
     private var totalLiveSpeedKBps: Double {
@@ -92,7 +92,7 @@ struct DeviceUsageView: View {
 
     private var usageTableHeader: some View {
         HStack(spacing: 10) {
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Application",
                 column: CurrentUsageSortColumn.name,
                 activeColumn: sortColumn,
@@ -102,7 +102,7 @@ struct DeviceUsageView: View {
             )
             .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Share",
                 column: CurrentUsageSortColumn.share,
                 activeColumn: sortColumn,
@@ -112,7 +112,7 @@ struct DeviceUsageView: View {
             )
             .frame(width: 130, alignment: .leading)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Download",
                 column: CurrentUsageSortColumn.download,
                 activeColumn: sortColumn,
@@ -122,7 +122,7 @@ struct DeviceUsageView: View {
             )
             .frame(width: 92, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Upload",
                 column: CurrentUsageSortColumn.upload,
                 activeColumn: sortColumn,
@@ -139,7 +139,7 @@ struct DeviceUsageView: View {
         return min(1.0, max(0.0, speedKBps / totalLiveSpeedKBps))
     }
 
-    private func applySort(_ column: CurrentUsageSortColumn, _ direction: SortDirection) {
+    private func applySort(_ column: CurrentUsageSortColumn, _ direction: UI.SortDirection) {
         sortColumnRaw = column.rawValue
         sortDirectionRaw = direction.rawValue
     }

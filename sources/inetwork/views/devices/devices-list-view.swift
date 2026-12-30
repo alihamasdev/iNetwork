@@ -19,14 +19,14 @@ struct DevicesListView: View {
 
     @State private var devicePendingBlock: KnownDevice?
     @AppStorage("connectedSortColumn") private var sortColumnRaw: String = ConnectedSortColumn.ipAddress.rawValue
-    @AppStorage("connectedSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
+    @AppStorage("connectedSortDirection") private var sortDirectionRaw: String = UI.SortDirection.ascending.rawValue
 
     private var sortColumn: ConnectedSortColumn {
         ConnectedSortColumn(rawValue: sortColumnRaw) ?? .ipAddress
     }
 
-    private var sortDirection: SortDirection {
-        SortDirection(rawValue: sortDirectionRaw) ?? .ascending
+    private var sortDirection: UI.SortDirection {
+        UI.SortDirection(rawValue: sortDirectionRaw) ?? .ascending
     }
 
     private var allMerged: [MergedDevice] {
@@ -133,7 +133,7 @@ struct DevicesListView: View {
 
     private var connectedTableHeader: some View {
         HStack(spacing: 8) {
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Device",
                 column: ConnectedSortColumn.device,
                 activeColumn: sortColumn,
@@ -143,7 +143,7 @@ struct DevicesListView: View {
             )
             .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "IP Address",
                 column: ConnectedSortColumn.ipAddress,
                 activeColumn: sortColumn,
@@ -153,7 +153,7 @@ struct DevicesListView: View {
             )
             .frame(width: 126, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Download",
                 column: ConnectedSortColumn.download,
                 activeColumn: sortColumn,
@@ -163,7 +163,7 @@ struct DevicesListView: View {
             )
             .frame(width: 74, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Upload",
                 column: ConnectedSortColumn.upload,
                 activeColumn: sortColumn,
@@ -173,7 +173,7 @@ struct DevicesListView: View {
             )
             .frame(width: 74, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Download Limit",
                 column: ConnectedSortColumn.downloadLimit,
                 activeColumn: sortColumn,
@@ -183,7 +183,7 @@ struct DevicesListView: View {
             )
             .frame(width: 102, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Upload Limit",
                 column: ConnectedSortColumn.uploadLimit,
                 activeColumn: sortColumn,
@@ -198,7 +198,7 @@ struct DevicesListView: View {
         }
     }
 
-    private func applySort(_ column: ConnectedSortColumn, _ direction: SortDirection) {
+    private func applySort(_ column: ConnectedSortColumn, _ direction: UI.SortDirection) {
         sortColumnRaw = column.rawValue
         sortDirectionRaw = direction.rawValue
     }
@@ -349,7 +349,7 @@ private struct ConnectedDeviceRowView: View {
                 .frame(width: 74, alignment: .center)
 
             // Column 5: Download Limit Dropdown (Neutral)
-            BandwidthLimitSelect(
+            UI.BandwidthLimitSelect(
                 activeLimitKBps: device.activeDownloadLimitKBps,
                 presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
@@ -360,7 +360,7 @@ private struct ConnectedDeviceRowView: View {
             .frame(width: 102, alignment: .center)
 
             // Column 6: Upload Limit Dropdown (Neutral)
-            BandwidthLimitSelect(
+            UI.BandwidthLimitSelect(
                 activeLimitKBps: device.activeUploadLimitKBps,
                 presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
@@ -431,7 +431,7 @@ private struct BlockedDeviceRowView: View {
             }
             .buttonStyle(.plain)
 
-            CopyableField(
+            UI.CopyableField(
                 text: device.macAddress,
                 isCopyable: !device.macAddress.isEmpty,
                 font: .system(size: 11.5).monospacedDigit(),
@@ -441,7 +441,7 @@ private struct BlockedDeviceRowView: View {
 
             Spacer()
 
-            AppButton("Unblock", size: .small, action: onUnblock)
+            UI.Button("Unblock", size: .small, action: onUnblock)
         }
         .padding(.vertical, 2)
     }

@@ -61,14 +61,14 @@ struct WifiSettingsView: View {
             } else if let current = settings {
                 Form {
                     Section {
-                        SettingsRow("Wi-Fi Name", detail: "The network name visible to devices.") {
-                            AppInput("SSID", text: binding(\.ssid, default: current.ssid))
+                        UI.SettingsRow("Wi-Fi Name") {
+                            UI.Input("SSID", text: binding(\.ssid, default: current.ssid))
                                 .frame(width: 220)
                         }
 
                         if current.securityMode != "none" {
-                            SettingsRow("Wi-Fi Password", detail: "Required to connect to this Wi-Fi network.") {
-                                AppInput(
+                            UI.SettingsRow("Wi-Fi Password") {
+                                UI.Input(
                                     "Password",
                                     text: binding(\.password, default: current.password),
                                     kind: .password
@@ -77,11 +77,11 @@ struct WifiSettingsView: View {
                             }
                         }
 
-                        SettingsRow("Security Mode", detail: "WPA2-PSK is recommended for modern devices.") {
-                            AppSelect("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
+                        UI.SettingsRow("Security Mode", detail: "WPA2-PSK is recommended for modern devices.") {
+                            UI.Select("Security Mode", options: securityOptions, selection: binding(\.securityMode, default: current.securityMode))
                         }
 
-                        SettingsRow("Hide Wi-Fi", detail: "Devices must type the network name manually to connect.") {
+                        UI.SettingsRow("Hide Wi-Fi", detail: "Devices must type the network name manually to connect.") {
                             Toggle("Hide Wi-Fi", isOn: binding(\.hideSSID, default: current.hideSSID))
                                 .labelsHidden()
                                 .toggleStyle(.switch)
@@ -90,14 +90,14 @@ struct WifiSettingsView: View {
 
                         HStack(spacing: 8) {
                             Spacer()
-                            AppButton(
+                            UI.Button(
                                 "Cancel",
                                 isDisabled: !hasBasicChanges || isSaving
                             ) {
                                 revertBasicChanges()
                             }
 
-                            AppButton(
+                            UI.Button(
                                 "Save",
                                 variant: .prominent,
                                 isBusy: isSaving,
@@ -109,28 +109,28 @@ struct WifiSettingsView: View {
                     }
 
                     Section("Wireless Parameters") {
-                        SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
-                            AppSelect("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
+                        UI.SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
+                            UI.Select("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
                         }
 
-                        SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
-                            AppSelect("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
+                        UI.SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
+                            UI.Select("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
                         }
 
-                        SettingsRow("Transmit Power", detail: "Signal strength broadcast by the router.") {
-                            AppSelect("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
+                        UI.SettingsRow("Transmit Power") {
+                            UI.Select("Transmit Power", options: powerOptions, selection: binding(\.powerLevel, default: current.powerLevel))
                         }
 
                         HStack(spacing: 8) {
                             Spacer()
-                            AppButton(
+                            UI.Button(
                                 "Cancel",
                                 isDisabled: !hasParameterChanges || isSaving
                             ) {
                                 revertParameterChanges()
                             }
 
-                            AppButton(
+                            UI.Button(
                                 "Save",
                                 variant: .prominent,
                                 isBusy: isSaving,

@@ -296,19 +296,19 @@ struct MainDetailView: View {
             }
 
             HStack {
-                AppButton("Quit") {
+                UI.Button("Quit") {
                     NSApp.terminate(nil)
                 }
 
                 Spacer()
 
                 if let url = store.quickSetupURL {
-                    AppButton("Open Setup Page") {
+                    UI.Button("Open Setup Page") {
                         NSWorkspace.shared.open(url)
                     }
                 }
 
-                AppButton("Retry", variant: .prominent) {
+                UI.Button("Retry", variant: .prominent) {
                     Task { await store.refreshNow() }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -334,16 +334,16 @@ struct MainDetailView: View {
                 }
             }
 
-            AppInput("Admin Password", text: $adminPasswordDraft, kind: .password, alignment: .leading)
+            UI.Input("Admin Password", text: $adminPasswordDraft, kind: .password, alignment: .leading)
 
             HStack {
-                AppButton("Quit") {
+                UI.Button("Quit") {
                     NSApp.terminate(nil)
                 }
 
                 Spacer()
 
-                AppButton("Connect", variant: .prominent, isDisabled: adminPasswordDraft.isEmpty) {
+                UI.Button("Connect", variant: .prominent, isDisabled: adminPasswordDraft.isEmpty) {
                     let pwd = adminPasswordDraft
                     adminPasswordDraft = ""
                     store.updateConnectionSettings(host: store.routerHost, password: pwd)

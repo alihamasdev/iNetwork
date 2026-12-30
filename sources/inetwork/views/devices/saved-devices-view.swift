@@ -19,14 +19,14 @@ struct SavedDevicesView: View {
     @State private var devicePendingDelete: KnownDevice?
     @State private var devicePendingBlock: KnownDevice?
     @AppStorage("savedDeviceSortColumn") private var sortColumnRaw: String = SavedDeviceSortColumn.ipAddress.rawValue
-    @AppStorage("savedDeviceSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
+    @AppStorage("savedDeviceSortDirection") private var sortDirectionRaw: String = UI.SortDirection.ascending.rawValue
 
     private var sortColumn: SavedDeviceSortColumn {
         SavedDeviceSortColumn(rawValue: sortColumnRaw) ?? .ipAddress
     }
 
-    private var sortDirection: SortDirection {
-        SortDirection(rawValue: sortDirectionRaw) ?? .ascending
+    private var sortDirection: UI.SortDirection {
+        UI.SortDirection(rawValue: sortDirectionRaw) ?? .ascending
     }
 
     private var savedDevices: [MergedDevice] {
@@ -170,7 +170,7 @@ struct SavedDevicesView: View {
 
     private var savedTableHeader: some View {
         HStack(spacing: 8) {
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Device",
                 column: SavedDeviceSortColumn.device,
                 activeColumn: sortColumn,
@@ -180,7 +180,7 @@ struct SavedDevicesView: View {
             )
             .frame(minWidth: 115, maxWidth: .infinity, alignment: .leading)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "IP Address",
                 column: SavedDeviceSortColumn.ipAddress,
                 activeColumn: sortColumn,
@@ -190,7 +190,7 @@ struct SavedDevicesView: View {
             )
             .frame(width: 126, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "MAC Address",
                 column: SavedDeviceSortColumn.macAddress,
                 activeColumn: sortColumn,
@@ -200,7 +200,7 @@ struct SavedDevicesView: View {
             )
             .frame(width: 154, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Download Limit",
                 column: SavedDeviceSortColumn.downloadLimit,
                 activeColumn: sortColumn,
@@ -210,7 +210,7 @@ struct SavedDevicesView: View {
             )
             .frame(width: 92, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Upload Limit",
                 column: SavedDeviceSortColumn.uploadLimit,
                 activeColumn: sortColumn,
@@ -225,7 +225,7 @@ struct SavedDevicesView: View {
         }
     }
 
-    private func applySort(_ column: SavedDeviceSortColumn, _ direction: SortDirection) {
+    private func applySort(_ column: SavedDeviceSortColumn, _ direction: UI.SortDirection) {
         sortColumnRaw = column.rawValue
         sortDirectionRaw = direction.rawValue
     }
@@ -303,7 +303,7 @@ private struct SavedDeviceRowView: View {
             .frame(width: 126, alignment: .center)
 
             // Cell 3: MAC Address
-            CopyableField(
+            UI.CopyableField(
                 text: device.macAddress,
                 isCopyable: !device.macAddress.isEmpty,
                 font: .system(size: 11.5).monospacedDigit(),
@@ -312,7 +312,7 @@ private struct SavedDeviceRowView: View {
             .frame(width: 154, alignment: .center)
 
             // Cell 4: Download Limit (Neutral)
-            BandwidthLimitSelect(
+            UI.BandwidthLimitSelect(
                 activeLimitKBps: device.activeDownloadLimitKBps,
                 presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,
@@ -323,7 +323,7 @@ private struct SavedDeviceRowView: View {
             .frame(width: 92, alignment: .center)
 
             // Cell 5: Upload Limit (Neutral)
-            BandwidthLimitSelect(
+            UI.BandwidthLimitSelect(
                 activeLimitKBps: device.activeUploadLimitKBps,
                 presetsKBps: AppConfig.speedLimitPresetsKBps,
                 unit: speedUnit,

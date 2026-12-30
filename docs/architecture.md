@@ -38,7 +38,7 @@
 - **`device-usage-monitor.swift`**: `@Observable @MainActor final class DeviceUsageMonitor` streaming `/usr/bin/nettop` over a PTY with `Synchronization.Mutex`-protected background parser/controller/PID resolver (`proc_pidpath` / `proc_pidinfo`), rolling up helpers & XPC services into `.app` bundles and non-app daemons into **System & Background**.
 
 ### Views (`sources/inetwork/views/`)
-- **`ui-controls.swift`**: Shared UI kit (`AppButton`, `AppInput`, `AppSelect`, `AppManualSelect`, `AppPrefixedManualSelect`, `BandwidthLimitSelect`, `GlassTrack`, `SettingsRow`, `SortableColumnHeader`, `CopyableField`). See [ui.md](ui.md).
+- **`ui-controls.swift`**: Shared UI kit namespaced under `enum UI` (`UI.Button`, `UI.Input`, `UI.Select`, `UI.ManualSelect`, `UI.PrefixedManualSelect`, `UI.BandwidthLimitSelect`, `UI.GlassTrack`, `UI.SettingsRow`, `UI.SortableColumnHeader`, `UI.CopyableField`). See [ui.md](ui.md).
 - **`main-window-view.swift`**: `SidebarView` (grouped primary routes: `[Status, Devices, Current Usage]`, `[Static IP, Port Forwarding, Remote Access]`, `[Wireless, Internet, Administration]`, plus `Settings` pinned at bottom and hidden sub-route `Saved Devices`), `MainDetailView`, **Router Setup Required** sheet, and non-dismissible **Router Password Required** sheet.
 - **`dashboard/dashboard-view.swift` & `speed-chart-view.swift`** (**Status**): 3-node topology (**Devices ── Router ── Internet**), 3-column metrics (Attached Devices, Download Speed, Upload Speed), and live Swift Charts throughput graph.
 - **`devices/devices-list-view.swift`** (**Devices**): Sortable **Connected** and **Blocked (`X / 10`)** tables, inline speed limit dropdowns, confirmation dialog before blocking, and self-block protection for This Mac.
@@ -51,7 +51,7 @@
 - **`router-settings/wifi-settings-view.swift`** (**Wireless**): SSID, password, security mode, hide Wi-Fi, channel, bandwidth, and transmit power in two sections with separate Cancel/Save.
 - **`router-settings/internet-settings-view.swift`** (**Internet**): Full WAN profile configuration (`PPPoE`, `PPPoE Russia`, `Static IP`, `Dynamic IP`, `PPTP/PPTP Russia`, `L2TP/L2TP Russia`), MTU/segment validation, live 3s Connection Status polling, and MAC Clone support.
 - **`router-settings/router-management-view.swift`** (**Administration**): Reboot, Factory Reset, Backup/Restore `.cfg`, Export System Log, Firmware Upgrade `.bin`, and Automatic Maintenance toggle.
-- **`router-settings/settings-view.swift`** (**Settings**): Group 1 (**Open at Login**, **Show Static IP Pin**, **Liquid Glass Controls** on macOS 26+, **Theme**, **Speed Unit**); Group 2 (**Monitoring**: **New Device Alerts** synced with macOS Login Items, **Live Refresh Interval**, **Background Check Interval**).
+- **`router-settings/settings-view.swift`** (**Settings**): Group 1 (**Open at Login**, **Show Static IP Pin**, **Liquid Glass Controls** on macOS 26+, **Speed Unit**; app always follows system appearance); Group 2 (**Monitoring**: **New Device Alerts** synced with macOS Login Items, **Live Refresh Interval**, **Background Check Interval**).
 
 ---
 

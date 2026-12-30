@@ -2,14 +2,14 @@ import SwiftData
 import SwiftUI
 
 enum PortForwardingPresets {
-    static let options: [SelectOption<Int>] = [
-        SelectOption("21 (FTP)", value: 21),
-        SelectOption("23 (TELNET)", value: 23),
-        SelectOption("25 (SMTP)", value: 25),
-        SelectOption("53 (DNS)", value: 53),
-        SelectOption("80 (HTTP)", value: 80),
-        SelectOption("3389 (Remote Desktop)", value: 3389),
-        SelectOption("9000", value: 9000)
+    static let options: [UI.SelectOption<Int>] = [
+        UI.SelectOption("21 (FTP)", value: 21),
+        UI.SelectOption("23 (TELNET)", value: 23),
+        UI.SelectOption("25 (SMTP)", value: 25),
+        UI.SelectOption("53 (DNS)", value: 53),
+        UI.SelectOption("80 (HTTP)", value: 80),
+        UI.SelectOption("3389 (Remote Desktop)", value: 3389),
+        UI.SelectOption("9000", value: 9000)
     ]
 
     static func label(for port: Int) -> String {
@@ -36,14 +36,14 @@ struct PortForwardingView: View {
     @State private var removingRuleID: String?
     @State private var actionError: String?
     @AppStorage("portForwardingSortColumn") private var sortColumnRaw: String = PortForwardingSortColumn.internalIP.rawValue
-    @AppStorage("portForwardingSortDirection") private var sortDirectionRaw: String = SortDirection.ascending.rawValue
+    @AppStorage("portForwardingSortDirection") private var sortDirectionRaw: String = UI.SortDirection.ascending.rawValue
 
     private var sortColumn: PortForwardingSortColumn {
         PortForwardingSortColumn(rawValue: sortColumnRaw) ?? .internalIP
     }
 
-    private var sortDirection: SortDirection {
-        SortDirection(rawValue: sortDirectionRaw) ?? .ascending
+    private var sortDirection: UI.SortDirection {
+        UI.SortDirection(rawValue: sortDirectionRaw) ?? .ascending
     }
 
     private var deviceNameByIP: [String: String] {
@@ -162,7 +162,7 @@ struct PortForwardingView: View {
 
     private var tableHeader: some View {
         HStack(spacing: 8) {
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Internal IP",
                 column: PortForwardingSortColumn.internalIP,
                 activeColumn: sortColumn,
@@ -172,7 +172,7 @@ struct PortForwardingView: View {
             )
             .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Internal Port",
                 column: PortForwardingSortColumn.internalPort,
                 activeColumn: sortColumn,
@@ -182,7 +182,7 @@ struct PortForwardingView: View {
             )
             .frame(width: 136, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "External Port",
                 column: PortForwardingSortColumn.externalPort,
                 activeColumn: sortColumn,
@@ -192,7 +192,7 @@ struct PortForwardingView: View {
             )
             .frame(width: 120, alignment: .center)
 
-            SortableColumnHeader(
+            UI.SortableColumnHeader(
                 title: "Protocol",
                 column: PortForwardingSortColumn.protocolType,
                 activeColumn: sortColumn,
@@ -207,7 +207,7 @@ struct PortForwardingView: View {
         }
     }
 
-    private func applySort(_ column: PortForwardingSortColumn, _ direction: SortDirection) {
+    private func applySort(_ column: PortForwardingSortColumn, _ direction: UI.SortDirection) {
         sortColumnRaw = column.rawValue
         sortDirectionRaw = direction.rawValue
     }
@@ -238,7 +238,7 @@ private struct PortForwardingRowView: View {
         HStack(spacing: 8) {
             // Column 1: Internal IP (+ matched device name if known)
             VStack(alignment: .leading, spacing: 2) {
-                CopyableField(
+                UI.CopyableField(
                     text: rule.internalIP,
                     isCopyable: true,
                     font: .system(size: 12.5, weight: .medium).monospacedDigit(),
@@ -275,7 +275,7 @@ private struct PortForwardingRowView: View {
                 .frame(width: 100, alignment: .center)
 
             // Column 5: Remove
-            AppButton(
+            UI.Button(
                 "Remove",
                 variant: .destructive,
                 size: .small,
@@ -303,9 +303,9 @@ struct AddPortForwardingSheet: View {
     @State private var isSaving = false
     @State private var saveError: String?
 
-    private var deviceIPOptions: [SelectOption<String>] {
+    private var deviceIPOptions: [UI.SelectOption<String>] {
         var seenIPs = Set<String>()
-        var options: [SelectOption<String>] = []
+        var options: [UI.SelectOption<String>] = []
 
         let merged = store.mergedDevices(from: knownDevices).sorted { lhs, rhs in
             if lhs.isThisMac != rhs.isThisMac { return lhs.isThisMac }
@@ -324,7 +324,7 @@ struct AddPortForwardingSheet: View {
             }
             guard let ip, ip.hasPrefix(store.dhcpPool.prefix), !seenIPs.contains(ip) else { continue }
             seenIPs.insert(ip)
-            options.append(SelectOption(
+            options.append(UI.SelectOption(
                 "\(dev.displayName) · \(ip)",
                 value: ip,
                 symbol: dev.known.category.symbolName
@@ -368,6 +368,10 @@ struct AddPortForwardingSheet: View {
         !isSaving && parsedOctet != nil && validationError == nil
     }
 
+    private var hasStatusBanner: Bool {
+        saveError != nil || validationError != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Form {
@@ -386,8 +390,8 @@ struct AddPortForwardingSheet: View {
                     .padding(.vertical, 8)
                     .listRowSeparator(.hidden)
 
-                    SettingsRow("Internal IP") {
-                        AppPrefixedManualSelect(
+                    UI.SettingsRow("Internal IP") {
+                        UI.PrefixedManualSelect(
                             prefix: store.dhcpPool.prefix,
                             options: deviceIPOptions,
                             suffixText: $hostOctetText,
@@ -395,8 +399,8 @@ struct AddPortForwardingSheet: View {
                         )
                     }
 
-                    SettingsRow("Internal Port") {
-                        AppManualSelect(
+                    UI.SettingsRow("Internal Port") {
+                        UI.ManualSelect(
                             presets: PortForwardingPresets.options,
                             value: $internalPort,
                             placeholder: "1–65535",
@@ -413,8 +417,8 @@ struct AddPortForwardingSheet: View {
                         )
                     }
 
-                    SettingsRow("External Port") {
-                        AppManualSelect(
+                    UI.SettingsRow("External Port") {
+                        UI.ManualSelect(
                             presets: PortForwardingPresets.options,
                             value: $externalPort,
                             placeholder: "1–65535",
@@ -425,10 +429,10 @@ struct AddPortForwardingSheet: View {
                         )
                     }
 
-                    SettingsRow("Protocol") {
-                        AppSelect(
+                    UI.SettingsRow("Protocol") {
+                        UI.Select(
                             "Protocol",
-                            options: PortForwardingProtocol.allCases.map { SelectOption($0.displayName, value: $0) },
+                            options: PortForwardingProtocol.allCases.map { UI.SelectOption($0.displayName, value: $0) },
                             selection: $protocolType
                         )
                     }
@@ -445,6 +449,7 @@ struct AddPortForwardingSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollDisabled(true)
             .font(.system(size: 13))
 
             Divider()
@@ -452,12 +457,12 @@ struct AddPortForwardingSheet: View {
             HStack {
                 Spacer()
 
-                AppButton("Cancel") {
+                UI.Button("Cancel") {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                AppButton(
+                UI.Button(
                     "Save",
                     variant: .prominent,
                     isBusy: isSaving,
@@ -469,7 +474,7 @@ struct AddPortForwardingSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 480, height: 390)
+        .frame(width: 480, height: hasStatusBanner ? 460 : 418)
         .onAppear {
             if hostOctetText.isEmpty, let first = deviceIPOptions.first,
                let last = first.value.split(separator: ".").last {

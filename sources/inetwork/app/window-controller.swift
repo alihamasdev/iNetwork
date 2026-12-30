@@ -38,9 +38,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         navModel.onChange = { [weak self] in
             self?.syncToolbarAndStore()
         }
-        store.onAppearanceChange = { [weak self] appearance in
-            self?.applyAppearance(appearance)
-        }
         store.onStaticIPCountChange = { [weak self] in
             self?.syncToolbarAndStore()
         }
@@ -57,7 +54,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             buildWindow()
         }
         guard let window else { return }
-        applyAppearance(store.appearance)
         syncToolbarAndStore()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -67,11 +63,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     func openSettings() {
         show()
         navModel.navigate(to: .settings)
-    }
-
-    func applyAppearance(_ appearance: AppAppearance) {
-        window?.appearance = appearance.nsAppearance
-        NSApp.appearance = appearance.nsAppearance
     }
 
     private func buildWindow() {

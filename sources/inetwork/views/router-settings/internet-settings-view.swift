@@ -126,8 +126,8 @@ struct InternetSettingsView: View {
             } else if let snapshot {
                 Form {
                     Section {
-                        SettingsRow("Connection Type") {
-                            AppSelect(
+                        UI.SettingsRow("Connection Type") {
+                            UI.Select(
                                 "Connection Type",
                                 options: connectionTypeOptions,
                                 selection: $selectedType
@@ -135,27 +135,27 @@ struct InternetSettingsView: View {
                         }
 
                         if selectedType == .pptp {
-                            SettingsRow("PPTP Server Address") {
-                                AppInput("Server Addr from ISP", text: profileBinding(\.serverAddr))
+                            UI.SettingsRow("PPTP Server Address") {
+                                UI.Input("Server Addr from ISP", text: profileBinding(\.serverAddr))
                                     .frame(width: 240)
                             }
                         }
 
                         if selectedType == .l2tp {
-                            SettingsRow("L2TP Server Address") {
-                                AppInput("Server Addr from ISP", text: profileBinding(\.serverAddr))
+                            UI.SettingsRow("L2TP Server Address") {
+                                UI.Input("Server Addr from ISP", text: profileBinding(\.serverAddr))
                                     .frame(width: 240)
                             }
                         }
 
                         if selectedType == .pppoe || selectedType == .pppoe2 || selectedType == .pptp || selectedType == .l2tp {
-                            SettingsRow("User Name") {
-                                AppInput("User Name from ISP", text: profileBinding(\.userName))
+                            UI.SettingsRow("User Name") {
+                                UI.Input("User Name from ISP", text: profileBinding(\.userName))
                                     .frame(width: 240)
                             }
 
-                            SettingsRow("Password") {
-                                AppInput(
+                            UI.SettingsRow("Password") {
+                                UI.Input(
                                     "Password from ISP",
                                     text: profileBinding(\.password),
                                     kind: .password
@@ -168,29 +168,29 @@ struct InternetSettingsView: View {
                             staticIPRows
                         }
 
-                        SettingsRow(
+                        UI.SettingsRow(
                             "MTU",
                             detail: "Range: \(selectedType.mtuRange.lowerBound)–\(selectedType.mtuRange.upperBound)"
                         ) {
-                            AppInput(selectedType.defaultMTU, text: profileBinding(\.mtu))
+                            UI.Input(selectedType.defaultMTU, text: profileBinding(\.mtu))
                                 .frame(width: 120)
                         }
 
                         if selectedType == .pppoe || selectedType == .pppoe2 {
-                            SettingsRow("Server Name", detail: "Optional") {
-                                AppInput("Server Name from ISP", text: profileBinding(\.serverName))
+                            UI.SettingsRow("Server Name", detail: "Optional") {
+                                UI.Input("Server Name from ISP", text: profileBinding(\.serverName))
                                     .frame(width: 240)
                             }
 
-                            SettingsRow("Service Name", detail: "Optional") {
-                                AppInput("Service Name from ISP", text: profileBinding(\.serviceName))
+                            UI.SettingsRow("Service Name", detail: "Optional") {
+                                UI.Input("Service Name from ISP", text: profileBinding(\.serviceName))
                                     .frame(width: 240)
                             }
                         }
 
                         if selectedType.supportsAddressType {
-                            SettingsRow("Address Type") {
-                                AppSelect(
+                            UI.SettingsRow("Address Type") {
+                                UI.Select(
                                     "Address Type",
                                     options: addressTypeOptions,
                                     selection: profileBinding(\.ipType)
@@ -203,7 +203,7 @@ struct InternetSettingsView: View {
                         }
 
                         if selectedType == snapshot.activeWanType, let status = connectionStatus {
-                            SettingsRow("Connection Status") {
+                            UI.SettingsRow("Connection Status") {
                                 VStack(alignment: .trailing, spacing: 6) {
                                     Text(status.message)
                                         .font(.system(size: 12.5))
@@ -212,7 +212,7 @@ struct InternetSettingsView: View {
                                         .fixedSize(horizontal: false, vertical: true)
 
                                     if status.isCloneMacSuggested && !snapshot.hostMAC.isEmpty {
-                                        AppButton(
+                                        UI.Button(
                                             "Clone MAC address",
                                             size: .small,
                                             isBusy: isCloningMAC,
@@ -241,7 +241,7 @@ struct InternetSettingsView: View {
 
                         HStack(spacing: 8) {
                             Spacer()
-                            AppButton(
+                            UI.Button(
                                 "Cancel",
                                 isDisabled: !hasChanges || isSaving
                             ) {
@@ -249,7 +249,7 @@ struct InternetSettingsView: View {
                                 clearSuccess()
                             }
 
-                            AppButton(
+                            UI.Button(
                                 "Save",
                                 variant: .prominent,
                                 isBusy: isSaving,
@@ -296,28 +296,28 @@ struct InternetSettingsView: View {
 
     @ViewBuilder
     private var staticIPRows: some View {
-        SettingsRow("IP Address") {
-            AppInput("e.g. 203.0.113.10", text: staticIPBinding(\.ipAddress))
+        UI.SettingsRow("IP Address") {
+            UI.Input("e.g. 203.0.113.10", text: staticIPBinding(\.ipAddress))
                 .frame(width: 240)
         }
 
-        SettingsRow("Subnet Mask") {
-            AppInput("e.g. 255.255.255.0", text: staticIPBinding(\.subnetMask))
+        UI.SettingsRow("Subnet Mask") {
+            UI.Input("e.g. 255.255.255.0", text: staticIPBinding(\.subnetMask))
                 .frame(width: 240)
         }
 
-        SettingsRow("Default Gateway") {
-            AppInput("e.g. 203.0.113.1", text: staticIPBinding(\.defaultGateway))
+        UI.SettingsRow("Default Gateway") {
+            UI.Input("e.g. 203.0.113.1", text: staticIPBinding(\.defaultGateway))
                 .frame(width: 240)
         }
 
-        SettingsRow("Preferred DNS") {
-            AppInput("e.g. 8.8.8.8", text: staticIPBinding(\.preferredDNS))
+        UI.SettingsRow("Preferred DNS") {
+            UI.Input("e.g. 8.8.8.8", text: staticIPBinding(\.preferredDNS))
                 .frame(width: 240)
         }
 
-        SettingsRow("Alternate DNS", detail: "Optional") {
-            AppInput("e.g. 8.8.4.4", text: staticIPBinding(\.alternateDNS))
+        UI.SettingsRow("Alternate DNS", detail: "Optional") {
+            UI.Input("e.g. 8.8.4.4", text: staticIPBinding(\.alternateDNS))
                 .frame(width: 240)
         }
     }

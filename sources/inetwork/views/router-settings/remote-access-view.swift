@@ -106,7 +106,7 @@ struct RemoteAccessView: View {
             } else if savedSettings != nil {
                 Form {
                     Section {
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Remote URL",
                             detail: "Open this link from outside your network to access Tenda Web."
                         ) {
@@ -120,13 +120,13 @@ struct RemoteAccessView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 } else if let urlString = remoteURLString {
-                                    AppInput(copyableText: urlString)
+                                    UI.Input(copyableText: urlString)
                                 } else {
                                     Text("Public IP unavailable")
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
 
-                                    AppButton("Retry", size: .small) {
+                                    UI.Button("Retry", size: .small) {
                                         Task { await fetchPublicIP() }
                                     }
                                 }
@@ -150,31 +150,28 @@ struct RemoteAccessView: View {
                     .disabled(!isEnabled)
 
                     Section("Access Control") {
-                        SettingsRow(
-                            "Allow Internet User(s)",
-                            detail: "Choose whether anyone or only one specific IP address can connect."
-                        ) {
-                            GlassTrack(
+                        UI.SettingsRow("Allow Internet User(s)") {
+                            UI.GlassTrack(
                                 options: accessOptions,
                                 selection: $accessType
                             )
                         }
 
                         if accessType == .custom {
-                            SettingsRow(
+                            UI.SettingsRow(
                                 "Allowed IP Address",
-                                detail: "Only this public IPv4 address will be permitted to connect."
+                                detail: "Public IPv4 address allowed to connect."
                             ) {
-                                AppInput("e.g. 203.0.113.25", text: $customIP)
+                                UI.Input("e.g. 203.0.113.25", text: $customIP)
                                     .frame(width: 190)
                             }
                         }
 
-                        SettingsRow(
+                        UI.SettingsRow(
                             "Port",
-                            detail: "External port for remote access (1024–65534)."
+                            detail: "Range: 1024–65534"
                         ) {
-                            AppInput("8080", text: $portText)
+                            UI.Input("8080", text: $portText)
                                 .frame(width: 110)
                         }
 
@@ -193,7 +190,7 @@ struct RemoteAccessView: View {
 
                         HStack(spacing: 8) {
                             Spacer()
-                            AppButton(
+                            UI.Button(
                                 "Cancel",
                                 isDisabled: !hasChanges || store.isSavingRemoteAccess
                             ) {
@@ -201,7 +198,7 @@ struct RemoteAccessView: View {
                                 clearSuccess()
                             }
 
-                            AppButton(
+                            UI.Button(
                                 "Save",
                                 variant: .prominent,
                                 isBusy: store.isSavingRemoteAccess,

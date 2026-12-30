@@ -166,7 +166,7 @@ struct DashboardView: View {
             Text(message)
                 .font(.callout)
             Spacer()
-            AppButton("Retry", size: .small) {
+            UI.Button("Retry", size: .small) {
                 Task { await store.refreshNow() }
             }
         }
