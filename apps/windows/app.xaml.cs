@@ -9,6 +9,14 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        UnhandledException += (_, e) =>
+        {
+            try
+            {
+                File.WriteAllText(@"C:\iNetwork-dev\crash.log", $"{DateTime.Now}: {e.Message}\n{e.Exception}");
+            }
+            catch { }
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

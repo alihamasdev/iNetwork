@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="INetwork.Views.DevicesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+
+    <ScrollViewer Padding="24,4,24,36" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch" PointerPressed="Background_PointerPressed">
+        <Grid HorizontalAlignment="Stretch" Background="Transparent" PointerPressed="Background_PointerPressed">
+            <ContentControl x:Name="FocusSink" Width="0" Height="0" IsTabStop="True" UseSystemFocusVisuals="False" />
+            <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="12">
+                <!-- Header Row: Title + Search + Saved Devices -->
+                <Grid Margin="0,0,0,8" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Devices" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
+
+                    <AutoSuggestBox
+                        x:Name="SearchBox"
+                        Grid.Column="1"
+                        Width="220"
+                        PlaceholderText="Search devices"
+                        QueryIcon="Find"
+                        VerticalAlignment="Center"
+                        TextChanged="SearchBox_TextChanged" />
+
+                    <Button
+                        x:Name="SavedDevicesButton"
+                        Grid.Column="2"
+                        Content="Saved Devices"
+                        VerticalAlignment="Center"
+                        Click="SavedDevicesButton_Click" />
+                </Grid>
+
+                <!-- Group 1: Connected Devices -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource GroupedCardCornerRadius}">
+                    <StackPanel>
+                        <!-- Card Header -->
+                        <StackPanel Orientation="Horizontal" Spacing="10" Padding="20,16,20,14" VerticalAlignment="Center">
+                            <TextBlock Text="Connected" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                            <Border
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                VerticalAlignment="Center">
+                                <TextBlock x:Name="ConnectedCountText" Text="0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Border>
+                        </StackPanel>
+
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- Empty State -->
+                        <StackPanel x:Name="ConnectedEmptyPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MinHeight="200" Padding="24">
+                            <FontIcon Glyph="&#xE871;" FontSize="24" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Margin="0,48,0,0" />
+                            <TextBlock x:Name="ConnectedEmptyText" Text="No connected devices" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <!-- Sortable Table Header + Rows -->
+                        <StackPanel x:Name="ConnectedTablePanel">
+                            <Grid x:Name="ConnectedHeaderGrid" Padding="16,10,16,10" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MinWidth="160" />
+                                    <ColumnDefinition Width="128" />
+                                    <ColumnDefinition Width="84" />
+                                    <ColumnDefinition Width="84" />
+                                    <ColumnDefinition Width="116" />
+                                    <ColumnDefinition Width="116" />
+                                    <ColumnDefinition Width="36" />
+                                </Grid.ColumnDefinitions>
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <StackPanel x:Name="ConnectedRowsPanel" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Group 2: Blocked Devices -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource GroupedCardCornerRadius}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10" Padding="20,16,20,14" VerticalAlignment="Center">
+                            <TextBlock Text="Blocked" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                            <Border
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                VerticalAlignment="Center">
+                                <TextBlock x:Name="BlockedCountText" Text="0 / 10" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Border>
+                        </StackPanel>
+
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel x:Name="BlockedEmptyPanel" Visibility="Visible" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MinHeight="140" Padding="24">
+                            <FontIcon Glyph="&#xF140;" FontSize="22" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Margin="0,24,0,0" />
+                            <TextBlock Text="No blocked devices" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="BlockedRowsPanel" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

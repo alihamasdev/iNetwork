@@ -6,6 +6,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Graphics;
 
@@ -85,10 +86,36 @@ public sealed partial class MainWindow : Window
         if (e.SourcePageType == typeof(SettingsPage))
         {
             NavView.SelectedItem = NavView.FooterMenuItems[0];
+            _store.SetActiveRoute("settings");
+        }
+        else if (e.SourcePageType == typeof(DevicesPage))
+        {
+            NavView.SelectedItem = DevicesNavItem;
+            _store.SetActiveRoute("devices");
+        }
+        else if (e.SourcePageType == typeof(SavedDevicesPage))
+        {
+            NavView.SelectedItem = DevicesNavItem;
+            _store.SetActiveRoute("saved");
         }
         else if (e.SourcePageType == typeof(StatusPage))
         {
             NavView.SelectedItem = NavView.MenuItems[0];
+            _store.SetActiveRoute("status");
+        }
+    }
+
+    private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag is string tag && tag == "devices")
+        {
+            if (ContentFrame.CurrentSourcePageType == typeof(SavedDevicesPage))
+            {
+                ContentFrame.Navigate(
+                    typeof(DevicesPage),
+                    _store,
+                    new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromLeft });
+            }
         }
     }
 
@@ -103,6 +130,13 @@ public sealed partial class MainWindow : Window
                 ContentFrame.Navigate(typeof(SettingsPage), _store);
             }
         }
+        else if (tag == "devices")
+        {
+            if (ContentFrame.CurrentSourcePageType != typeof(DevicesPage))
+            {
+                ContentFrame.Navigate(typeof(DevicesPage), _store);
+            }
+        }
         else if (tag == "status")
         {
             if (ContentFrame.CurrentSourcePageType != typeof(StatusPage))
@@ -114,7 +148,13 @@ public sealed partial class MainWindow : Window
 
     private void Store_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(NetworkStore.RequiresAdminPassword) && _store.RequiresAdminPassword)
+        if (e.PropertyName == nameof(NetworkStore.Overview))
+        {
+            var count = _store.Overview.OnlineCount;
+            DevicesCountBadge.Value = count;
+            DevicesCountBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else if (e.PropertyName == nameof(NetworkStore.RequiresAdminPassword) && _store.RequiresAdminPassword)
         {
             _ = ShowAdminPasswordDialogAsync();
         }

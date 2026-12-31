@@ -11,16 +11,31 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly AppSettingsData _settings;
     private readonly List<LiveSpeedPoint> _speedHistory = [];
+    private readonly Dictionary<string, KnownDevice> _knownByMac = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LiveDevice> _liveByMac = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (int Down, int Up)> _pendingLimitOverrides = new(StringComparer.OrdinalIgnoreCase);
+
     private CancellationTokenSource? _pollingCts;
     private string? _adminPassword;
+    private bool _pollQosLive;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? SpeedHistoryUpdated;
+    public event EventHandler? DevicesUpdated;
 
     public NetworkStore(DispatcherQueue dispatcher)
     {
         _dispatcher = dispatcher;
         _settings = SettingsStore.Load();
+
+        foreach (var known in DeviceStore.Load())
+        {
+            if (!string.IsNullOrEmpty(known.MacAddress))
+            {
+                _knownByMac[known.MacAddress] = known;
+            }
+        }
+
         RouterHost = GatewayDiscoveryService.DetectDefaultGateway() ?? AppConfig.DefaultRouterHost;
         _adapter.Configure(RouterHost, _adminPassword);
     }
@@ -53,14 +68,8 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
         set => SetField(ref _requiresAdminPassword, value);
     }
 
-    private bool _isRefreshing;
-    public bool IsRefreshing
-    {
-        get => _isRefreshing;
-        private set => SetField(ref _isRefreshing, value);
-    }
-
     public IReadOnlyList<LiveSpeedPoint> LiveSpeedHistory => _speedHistory;
+    public IReadOnlyDictionary<string, LiveDevice> LiveDevicesByMac => _liveByMac;
 
     public SpeedUnit SpeedUnit
     {
@@ -72,6 +81,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             SettingsStore.Save(_settings);
             OnPropertyChanged();
             SpeedHistoryUpdated?.Invoke(this, EventArgs.Empty);
+            DevicesUpdated?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -87,6 +97,24 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             OnPropertyChanged();
             RestartPolling();
         }
+    }
+
+    public void SetActiveRoute(string routeTag)
+    {
+        var wantsQos = routeTag is "devices" or "saved";
+        if (_pollQosLive == wantsQos) return;
+        _pollQosLive = wantsQos;
+        if (wantsQos)
+        {
+            _ = RefreshQosAsync();
+        }
+    }
+
+    public List<MergedDevice> GetMergedDevices()
+    {
+        return _knownByMac.Values
+            .Select(k => new MergedDevice(k, _liveByMac.TryGetValue(k.MacAddress, out var live) ? live : null))
+            .ToList();
     }
 
     public void StartPolling()
@@ -119,7 +147,6 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             _speedHistory.Clear();
         }
 
-        IsRefreshing = true;
         try
         {
             var snapshot = await _adapter.FetchStatusAsync();
@@ -149,9 +176,250 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             Overview = RouterOverview.Empty;
             ConnectionError = $"Cannot reach your router at {RouterHost}";
         }
+    }
+
+    public async Task RefreshQosAsync()
+    {
+        try
+        {
+            var snapshot = await _adapter.FetchQosAsync();
+            ReconcileQosSnapshot(snapshot);
+            DevicesUpdated?.Invoke(this, EventArgs.Empty);
+        }
+        catch (RouterAuthRequiredException)
+        {
+            RequiresAdminPassword = true;
+        }
+        catch
+        {
+            // Keep last known devices on transient poll failure.
+        }
+    }
+
+    public async Task QuickSetLimitAsync(KnownDevice device, int downloadKBps, int uploadKBps)
+    {
+        var mac = device.MacAddress;
+        var prevDown = device.SavedDownloadLimitKBps;
+        var prevUp = device.SavedUploadLimitKBps;
+
+        // Optimistic UI update
+        _pendingLimitOverrides[mac] = (downloadKBps, uploadKBps);
+        device.SavedDownloadLimitKBps = downloadKBps;
+        device.SavedUploadLimitKBps = uploadKBps;
+        if (_liveByMac.TryGetValue(mac, out var existingLive))
+        {
+            _liveByMac[mac] = existingLive with
+            {
+                DownloadLimitKBps = downloadKBps,
+                UploadLimitKBps = uploadKBps
+            };
+        }
+        DeviceStore.Save(_knownByMac.Values);
+        DevicesUpdated?.Invoke(this, EventArgs.Empty);
+
+        try
+        {
+            await _adapter.ApplyDevicePolicyAsync(new DevicePolicyUpdate(
+                MacAddress: mac,
+                CustomName: device.CustomName ?? string.Empty,
+                DownloadLimitKBps: downloadKBps,
+                UploadLimitKBps: uploadKBps,
+                IsBlocked: device.IsBlocked));
+        }
+        catch
+        {
+            // Rollback on failure
+            device.SavedDownloadLimitKBps = prevDown;
+            device.SavedUploadLimitKBps = prevUp;
+            if (_liveByMac.TryGetValue(mac, out var live))
+            {
+                _liveByMac[mac] = live with { DownloadLimitKBps = prevDown, UploadLimitKBps = prevUp };
+            }
+            DeviceStore.Save(_knownByMac.Values);
+            DevicesUpdated?.Invoke(this, EventArgs.Empty);
+            throw;
+        }
         finally
         {
-            IsRefreshing = false;
+            _pendingLimitOverrides.Remove(mac);
+        }
+    }
+
+    public async Task QuickToggleBlockAsync(KnownDevice device)
+    {
+        var targetBlocked = !device.IsBlocked;
+        await _adapter.ApplyDevicePolicyAsync(new DevicePolicyUpdate(
+            MacAddress: device.MacAddress,
+            CustomName: device.CustomName ?? string.Empty,
+            DownloadLimitKBps: device.SavedDownloadLimitKBps,
+            UploadLimitKBps: device.SavedUploadLimitKBps,
+            IsBlocked: targetBlocked));
+
+        device.IsBlocked = targetBlocked;
+        DeviceStore.Save(_knownByMac.Values);
+        await RefreshQosAsync();
+    }
+
+    public async Task UpdateDeviceDetailsAsync(
+        KnownDevice device,
+        string? customName,
+        string deviceModel,
+        DeviceCategory category,
+        bool isTrusted,
+        int downloadLimitKBps,
+        int uploadLimitKBps)
+    {
+        var cleanName = string.IsNullOrWhiteSpace(customName) ? null : customName.Trim();
+        var cleanModel = (deviceModel ?? string.Empty).Trim();
+
+        await _adapter.ApplyDevicePolicyAsync(new DevicePolicyUpdate(
+            MacAddress: device.MacAddress,
+            CustomName: cleanName ?? string.Empty,
+            DownloadLimitKBps: downloadLimitKBps,
+            UploadLimitKBps: uploadLimitKBps,
+            IsBlocked: device.IsBlocked));
+
+        device.CustomName = cleanName;
+        device.DeviceModel = cleanModel;
+        device.Category = category;
+        device.IsTrusted = isTrusted;
+        device.SavedDownloadLimitKBps = downloadLimitKBps;
+        device.SavedUploadLimitKBps = uploadLimitKBps;
+
+        if (_liveByMac.TryGetValue(device.MacAddress, out var live))
+        {
+            _liveByMac[device.MacAddress] = live with
+            {
+                DownloadLimitKBps = downloadLimitKBps,
+                UploadLimitKBps = uploadLimitKBps
+            };
+        }
+
+        DeviceStore.Save(_knownByMac.Values);
+        DevicesUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void DeleteDevice(KnownDevice device)
+    {
+        _knownByMac.Remove(device.MacAddress);
+        DeviceStore.Save(_knownByMac.Values);
+        DevicesUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ReconcileQosSnapshot(RouterQosSnapshot snapshot)
+    {
+        var dirty = false;
+        var nextLive = new Dictionary<string, LiveDevice>(StringComparer.OrdinalIgnoreCase);
+        var activeIPs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var live in snapshot.OnlineDevices)
+        {
+            var effectiveLive = live;
+            if (_pendingLimitOverrides.TryGetValue(live.MacAddress, out var ov))
+            {
+                effectiveLive = live with { DownloadLimitKBps = ov.Down, UploadLimitKBps = ov.Up };
+            }
+            nextLive[live.MacAddress] = effectiveLive;
+            if (!string.IsNullOrEmpty(live.IpAddress))
+            {
+                activeIPs[live.IpAddress] = live.MacAddress;
+            }
+
+            if (!_knownByMac.TryGetValue(live.MacAddress, out var known))
+            {
+                var vendor = OuiVendorService.Shared.LookupVendor(live.MacAddress);
+                var model = OuiVendorService.Shared.InferModel(live.RouterHostname, vendor, live.IsThisDevice);
+                var category = OuiVendorService.Shared.GuessCategory(live.RouterHostname, vendor, live.IsThisDevice);
+                known = new KnownDevice
+                {
+                    MacAddress = live.MacAddress,
+                    CustomName = string.IsNullOrWhiteSpace(live.RouterRemark) ? null : live.RouterRemark.Trim(),
+                    LastRouterHostname = live.RouterHostname,
+                    LastIPAddress = live.IpAddress,
+                    VendorName = vendor,
+                    Category = category,
+                    DeviceModel = model,
+                    IsTrusted = live.IsThisDevice,
+                    SavedDownloadLimitKBps = effectiveLive.DownloadLimitKBps,
+                    SavedUploadLimitKBps = effectiveLive.UploadLimitKBps,
+                    IsBlocked = false,
+                    FirstSeenAt = snapshot.FetchedAt,
+                    LastSeenAt = snapshot.FetchedAt
+                };
+                _knownByMac[live.MacAddress] = known;
+                dirty = true;
+            }
+            else
+            {
+                if (known.LastIPAddress != live.IpAddress) { known.LastIPAddress = live.IpAddress; dirty = true; }
+                if (known.LastRouterHostname != live.RouterHostname) { known.LastRouterHostname = live.RouterHostname; dirty = true; }
+                if (known.IsBlocked) { known.IsBlocked = false; dirty = true; }
+                known.LastSeenAt = snapshot.FetchedAt;
+            }
+        }
+
+        var blockedMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var blocked in snapshot.BlockedDevices)
+        {
+            blockedMacs.Add(blocked.MacAddress);
+            nextLive[blocked.MacAddress] = blocked;
+
+            if (!_knownByMac.TryGetValue(blocked.MacAddress, out var known))
+            {
+                var vendor = OuiVendorService.Shared.LookupVendor(blocked.MacAddress);
+                var model = OuiVendorService.Shared.InferModel(blocked.RouterHostname, vendor, false);
+                var category = OuiVendorService.Shared.GuessCategory(blocked.RouterHostname, vendor, false);
+                known = new KnownDevice
+                {
+                    MacAddress = blocked.MacAddress,
+                    CustomName = string.IsNullOrWhiteSpace(blocked.RouterRemark) ? null : blocked.RouterRemark.Trim(),
+                    LastRouterHostname = blocked.RouterHostname,
+                    LastIPAddress = blocked.IpAddress,
+                    VendorName = vendor,
+                    Category = category,
+                    DeviceModel = model,
+                    IsTrusted = false,
+                    IsBlocked = true,
+                    FirstSeenAt = snapshot.FetchedAt,
+                    LastSeenAt = snapshot.FetchedAt
+                };
+                _knownByMac[blocked.MacAddress] = known;
+                dirty = true;
+            }
+            else if (!known.IsBlocked)
+            {
+                known.IsBlocked = true;
+                dirty = true;
+            }
+        }
+
+        // Sync unblocked devices & clear stale duplicate IPs on offline devices
+        foreach (var known in _knownByMac.Values)
+        {
+            if (known.IsBlocked && !blockedMacs.Contains(known.MacAddress))
+            {
+                known.IsBlocked = false;
+                dirty = true;
+            }
+            if (!nextLive.ContainsKey(known.MacAddress) &&
+                !string.IsNullOrEmpty(known.LastIPAddress) &&
+                activeIPs.TryGetValue(known.LastIPAddress, out var ownerMac) &&
+                ownerMac != known.MacAddress)
+            {
+                known.LastIPAddress = string.Empty;
+                dirty = true;
+            }
+        }
+
+        _liveByMac.Clear();
+        foreach (var kv in nextLive)
+        {
+            _liveByMac[kv.Key] = kv.Value;
+        }
+
+        if (dirty)
+        {
+            DeviceStore.Save(_knownByMac.Values);
         }
     }
 
@@ -165,9 +433,17 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     private async Task RunPollingLoopAsync(CancellationToken ct)
     {
+        // Initial QoS seed so Devices & Saved Devices have instant data
+        _ = RefreshQosAsync();
+
         while (!ct.IsCancellationRequested)
         {
             await RefreshNowAsync();
+            if (_pollQosLive)
+            {
+                await RefreshQosAsync();
+            }
+
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(PollingIntervalSeconds), ct);

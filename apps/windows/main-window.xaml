@@ -20,6 +20,7 @@
             ExpandedModeThresholdWidth="1008"
             BackRequested="NavView_BackRequested"
             DisplayModeChanged="NavView_DisplayModeChanged"
+            ItemInvoked="NavView_ItemInvoked"
             SelectionChanged="NavView_SelectionChanged">
 
             <NavigationView.Resources>
@@ -35,6 +36,14 @@
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE774;" />
                     </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="DevicesNavItem" Content="Devices" Tag="devices" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7F8;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="DevicesCountBadge" Value="0" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 
