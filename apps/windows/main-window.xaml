@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="INetwork.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="iNetwork">
+
+    <!-- Full-height Grid: NavigationView starts at y = 0 so the Acrylic overlay pane covers the title bar seamlessly just like Windows 11 Settings -->
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <NavigationView
+            x:Name="NavView"
+            IsBackButtonVisible="Visible"
+            IsBackEnabled="False"
+            IsPaneToggleButtonVisible="True"
+            IsSettingsVisible="False"
+            IsTitleBarAutoPaddingEnabled="True"
+            OpenPaneLength="300"
+            PaneDisplayMode="Auto"
+            CompactModeThresholdWidth="1008"
+            ExpandedModeThresholdWidth="1008"
+            BackRequested="NavView_BackRequested"
+            DisplayModeChanged="NavView_DisplayModeChanged"
+            SelectionChanged="NavView_SelectionChanged">
+
+            <NavigationView.Resources>
+                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+                <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+                <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
+                <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="SolidBackgroundFillColorBaseBrush" />
+            </NavigationView.Resources>
+
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Status" Tag="status" Margin="12,4,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE774;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="Settings" Tag="settings" Margin="12,2,1,12">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Frame x:Name="ContentFrame" Margin="0,44,0,0" Navigated="ContentFrame_Navigated" />
+        </NavigationView>
+
+        <!-- Transparent draggable title bar overlaid at y = 0; left padding dynamically clears Back + Hamburger buttons -->
+        <Grid
+            x:Name="AppTitleBar"
+            Height="44"
+            VerticalAlignment="Top"
+            Background="Transparent">
+            <TextBlock
+                x:Name="AppTitleText"
+                Text="iNetwork"
+                FontSize="12"
+                VerticalAlignment="Center"
+                Margin="56,0,0,0"
+                IsHitTestVisible="False"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Grid>
+    </Grid>
+</Window>
