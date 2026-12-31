@@ -2,7 +2,7 @@
 
 ## 1. Compatible Tenda Router Models
 
-Because Tenda reuses the same `GoAhead-Webs` + `/goform/` web firmware architecture (`deviceStastics`, `getQos`, `setQos`, `ecos_pw`) across many models, `TendaRouterAdapter` covers more than just the F3:
+Because Tenda reuses the same `GoAhead-Webs` + `/goform/` web firmware architecture (`deviceStastics`, `getQos`, `setQos`, `ecos_pw`) across many models, the Tenda router adapter covers more than just the F3:
 
 | Compatibility Tier | Tenda Models | Notes |
 | :--- | :--- | :--- |
@@ -16,12 +16,12 @@ Because Tenda reuses the same `GoAhead-Webs` + `/goform/` web firmware architect
 ## 2. Behavior on Other Routers & Mobile Hotspots
 
 ### Other Routers (TP-Link, PTCL, StormFiber, Nayatel, Huawei/ZTE ONTs)
-- **Current behavior:** iNetwork auto-detects the active gateway IP (e.g. `192.168.1.1` or `192.168.100.1`), fingerprints the router via HTTP + ARP OUI, caches the compatibility result keyed by Gateway MAC (`RouterCompatibilityCache`), and displays `UnsupportedRouterView` on router-dependent pages (while **Current Usage** and **Settings** remain usable).
-- **ISP-branded fiber ONTs:** Even when an ISP router (PTCL, StormFiber, Nayatel, Transworld) has no consumer brand on the casing, the hardware inside is typically **Huawei**, **ZTE**, **FiberHome**, or **Nokia** — each requiring its own `RouterAdapter`.
+- **Current behavior:** iNetwork auto-detects the active gateway IP (e.g. `192.168.1.1` or `192.168.100.1`), fingerprints the router via HTTP + ARP OUI, caches the compatibility result keyed by Gateway MAC, and displays the Unsupported Router state on router-dependent pages (while **Current Usage** and **Settings** remain usable).
+- **ISP-branded fiber ONTs:** Even when an ISP router (PTCL, StormFiber, Nayatel, Transworld) has no consumer brand on the casing, the hardware inside is typically **Huawei**, **ZTE**, **FiberHome**, or **Nokia** — each requiring its own router adapter.
 - **Planned path for future support:**
-  1. Add a **Universal Local Fallback** (using `network-diagnostics-service.swift` ARP + Bonjour/mDNS + OUI lookup) so unknown routers still display discovered devices (without per-device live speeds or hardware QoS limits).
-  2. Add dedicated `RouterAdapter` implementations per router family (`TpLinkRouterAdapter`, `HuaweiOntAdapter`, `ZteOntAdapter`) with automatic fingerprinting.
+  1. Add a **Universal Local Fallback** (ARP + mDNS + OUI lookup) so unknown routers still display discovered devices (without per-device live speeds or hardware QoS limits).
+  2. Add dedicated router adapters per router family (TP-Link, Huawei ONT, ZTE ONT) with automatic fingerprinting.
 
 ### Mobile Hotspots (iPhone / Android)
-- **Current behavior:** `NWPathMonitor` detects the hotspot's real gateway IP (e.g. `172.20.10.1` or `10.x.x.x`) instead of showing a stale `192.168.0.1`, and displays the Mobile Hotspot state (while **Current Usage** and **Settings** continue working normally).
+- **Current behavior:** Network-change monitoring detects the hotspot's real gateway IP (e.g. `172.20.10.1` or `10.x.x.x`) instead of showing a stale `192.168.0.1`, and displays the Mobile Hotspot state (while **Current Usage** and **Settings** continue working normally).
 - **Can iNetwork list, block, or throttle hotspot devices?** **No.** iPhone and Android mobile hotspots do not expose a router web admin API, and both mobile OSes lock client blocking and bandwidth limiting strictly inside the phone itself.

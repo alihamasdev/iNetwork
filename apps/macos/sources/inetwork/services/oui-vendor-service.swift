@@ -6,7 +6,19 @@ nonisolated final class OuiVendorService: Sendable {
 
     private init() {
         var map: [String: String] = [:]
-        if let url = Bundle.module.url(forResource: "oui-vendors", withExtension: "json"),
+        let candidateURLs: [URL?] = [
+            Bundle.main.url(forResource: "oui-vendors", withExtension: "json"),
+            URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent() // services
+                .deletingLastPathComponent() // inetwork
+                .deletingLastPathComponent() // sources
+                .deletingLastPathComponent() // macos
+                .deletingLastPathComponent() // apps
+                .deletingLastPathComponent() // repo root
+                .appendingPathComponent("shared/oui-vendors.json")
+        ]
+
+        if let url = candidateURLs.compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0.path) }),
            let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
             for (k, v) in decoded {

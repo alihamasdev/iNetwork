@@ -13,9 +13,6 @@ let package = Package(
         .executableTarget(
             name: "iNetwork",
             path: "sources/inetwork",
-            resources: [
-                .copy("../../resources/oui-vendors.json")
-            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .defaultIsolation(MainActor.self),

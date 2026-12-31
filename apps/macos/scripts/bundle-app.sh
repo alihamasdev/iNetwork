@@ -3,6 +3,7 @@ set -euo pipefail
 
 CONFIG="${1:-debug}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "${ROOT_DIR}/../.." && pwd)"
 APP_NAME="iNetwork"
 APP_DIR="${ROOT_DIR}/build/${APP_NAME}.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
@@ -23,6 +24,7 @@ rm -rf "${RESOURCES_DIR}/${APP_NAME}_${APP_NAME}.bundle"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 cp "${ROOT_DIR}/resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
+cp "${REPO_ROOT}/shared/oui-vendors.json" "${RESOURCES_DIR}/oui-vendors.json"
 
 mkdir -p "${CONTENTS_DIR}/Library/LaunchAgents"
 cp "${ROOT_DIR}/resources/com.inetwork.macos.monitor.plist" "${CONTENTS_DIR}/Library/LaunchAgents/com.inetwork.macos.monitor.plist"
