@@ -1,3 +1,4 @@
+using INetwork.Services;
 using Microsoft.UI.Xaml;
 
 namespace INetwork;
@@ -9,6 +10,11 @@ public partial class App : Application
     public static void BringToFront()
     {
         _mainWindow?.BringToFront();
+    }
+
+    public static void BringToFrontAndOpenDevices()
+    {
+        _mainWindow?.BringToFrontAndOpenDevices();
     }
 
     public App()
@@ -26,6 +32,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        NotificationService.Register(BringToFrontAndOpenDevices);
         _mainWindow = new MainWindow();
         _mainWindow.Activate();
     }

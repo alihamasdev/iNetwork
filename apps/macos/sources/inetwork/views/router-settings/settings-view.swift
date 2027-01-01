@@ -9,12 +9,12 @@ struct SettingsView: View {
     @State private var showBackgroundApprovalBanner = false
 
     private let backgroundIntervalOptions: [(title: String, value: Int)] = [
-        ("30 seconds", 30),
         ("60 seconds", 60),
         ("90 seconds", 90),
         ("120 seconds", 120),
         ("150 seconds", 150),
-        ("180 seconds", 180)
+        ("180 seconds", 180),
+        ("210 seconds", 210)
     ]
 
     private let liveIntervalOptions: [(title: String, value: Double)] = [

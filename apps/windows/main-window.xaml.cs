@@ -46,12 +46,23 @@ public sealed partial class MainWindow : Window
         UpdateCompatibilityOverlay();
 
         AppWindow.Changed += AppWindow_Changed;
+        Activated += MainWindow_Activated;
         Closed += (_, _) =>
         {
             AppWindow.Changed -= AppWindow_Changed;
+            Activated -= MainWindow_Activated;
+            NotificationService.Unregister();
             _store.Dispose();
         };
         _store.StartPolling();
+    }
+
+    private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            _store.SyncLaunchAtLoginStatus();
+        }
     }
 
     public void BringToFront()
@@ -62,6 +73,29 @@ public sealed partial class MainWindow : Window
                 presenter.State == OverlappedPresenterState.Minimized)
             {
                 presenter.Restore();
+            }
+
+            Activate();
+            if (WindowHandle != IntPtr.Zero)
+            {
+                SetForegroundWindow(WindowHandle);
+            }
+        });
+    }
+
+    public void BringToFrontAndOpenDevices()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (AppWindow.Presenter is OverlappedPresenter presenter &&
+                presenter.State == OverlappedPresenterState.Minimized)
+            {
+                presenter.Restore();
+            }
+
+            if (ContentFrame.CurrentSourcePageType != typeof(DevicesPage))
+            {
+                ContentFrame.Navigate(typeof(DevicesPage), _store);
             }
 
             Activate();

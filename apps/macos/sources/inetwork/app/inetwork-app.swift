@@ -33,8 +33,8 @@ enum INetworkEntryPoint {
             return
         }
 
-        // Respect user's configured Background Check interval (30s..180s)
-        let configuredInterval = min(180, max(30, UserDefaults.standard.integer(forKey: "backgroundPollingInterval")))
+        // Respect user's configured Background Check interval (60s..210s)
+        let configuredInterval = min(210, max(60, UserDefaults.standard.integer(forKey: "backgroundPollingInterval")))
         let lastCheck = UserDefaults.standard.double(forKey: "lastBackgroundCheckAt")
         let now = Date.now.timeIntervalSince1970
         if lastCheck > 0 && (now - lastCheck) < Double(configuredInterval - 2) {

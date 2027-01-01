@@ -45,6 +45,9 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     {
         _dispatcher = dispatcher;
         _settings = SettingsStore.Load();
+        LaunchAtLoginService.RegisterDefaultOnFirstLaunchIfNeeded(_settings);
+        _openAtLogin = LaunchAtLoginService.IsEnabled;
+        BackgroundMonitorService.SyncInBackground(_settings.NotifyOnUnknownDevice);
 
         foreach (var known in DeviceStore.Load())
         {
@@ -148,6 +151,53 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             SettingsStore.Save(_settings);
             OnPropertyChanged();
             StartPolling();
+        }
+    }
+
+    private bool _openAtLogin;
+    public bool OpenAtLogin
+    {
+        get => _openAtLogin;
+        set
+        {
+            if (_openAtLogin == value) return;
+            LaunchAtLoginService.TrySetEnabled(value);
+            var actual = LaunchAtLoginService.IsEnabled;
+            SetField(ref _openAtLogin, actual);
+        }
+    }
+
+    public void SyncLaunchAtLoginStatus()
+    {
+        var actual = LaunchAtLoginService.IsEnabled;
+        SetField(ref _openAtLogin, actual, nameof(OpenAtLogin));
+    }
+
+    public bool NotifyOnUnknownDevice
+    {
+        get => _settings.NotifyOnUnknownDevice;
+        set
+        {
+            if (_settings.NotifyOnUnknownDevice == value) return;
+            _settings.NotifyOnUnknownDevice = value;
+            SettingsStore.Save(_settings);
+            OnPropertyChanged();
+            BackgroundMonitorService.SyncInBackground(value);
+            StartQosPolling();
+        }
+    }
+
+    public int BackgroundPollingIntervalSeconds
+    {
+        get => _settings.BackgroundPollingIntervalSeconds;
+        set
+        {
+            var normalized = SettingsStore.NormalizeBackgroundInterval(value);
+            if (_settings.BackgroundPollingIntervalSeconds == normalized) return;
+            _settings.BackgroundPollingIntervalSeconds = normalized;
+            SettingsStore.Save(_settings);
+            OnPropertyChanged();
+            StartQosPolling();
         }
     }
 
@@ -888,6 +938,10 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
         foreach (var device in newlyDiscoveredUntrusted)
         {
+            if (NotifyOnUnknownDevice)
+            {
+                NotificationService.NotifyNewDevice(device.DisplayName, device.LastIPAddress, device.MacAddress);
+            }
             UnknownDeviceDetected?.Invoke(this, device);
         }
     }
@@ -972,8 +1026,10 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// Independent polling loop for /goform/getQos:
-    /// Live Refresh rate (1-5s) ONLY when the window is open (not minimized) AND on Devices / Saved Devices.
+    /// Dual-rate polling loop for /goform/getQos:
+    /// - Live Refresh rate (1-5s) ONLY when the window is open (not minimized) AND on Devices / Saved Devices.
+    /// - Background Check rate (60-210s) on all other pages or when minimized, if New Device Alerts is ON.
+    /// - Idle (0 requests) when not on Devices/Saved Devices and New Device Alerts is OFF.
     /// </summary>
     private void StartQosPolling()
     {
@@ -981,7 +1037,11 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
         _qosPollingCts?.Dispose();
         _qosPollingCts = null;
 
-        if (!_isWindowOpen || !_pollQosLive || Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
+        if (Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
+
+        var shouldLiveQosPoll = _isWindowOpen && _pollQosLive;
+        var shouldBackgroundQosPoll = !shouldLiveQosPoll && NotifyOnUnknownDevice;
+        if (!shouldLiveQosPoll && !shouldBackgroundQosPoll) return;
 
         var cts = new CancellationTokenSource();
         _qosPollingCts = cts;
@@ -990,15 +1050,41 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     private async Task RunQosPollingLoopAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested && _isWindowOpen && _pollQosLive && Compatibility.Kind == RouterCompatibilityKind.SupportedTenda)
+        while (!ct.IsCancellationRequested && Compatibility.Kind == RouterCompatibilityKind.SupportedTenda)
         {
-            await RefreshQosAsync();
+            var shouldLiveQosPoll = _isWindowOpen && _pollQosLive;
+            var shouldBackgroundQosPoll = !shouldLiveQosPoll && NotifyOnUnknownDevice;
 
-            try
+            if (shouldLiveQosPoll)
             {
-                await Task.Delay(TimeSpan.FromSeconds(PollingIntervalSeconds), ct);
+                await RefreshQosAsync();
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(PollingIntervalSeconds), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
-            catch (OperationCanceledException)
+            else if (shouldBackgroundQosPoll)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(BackgroundPollingIntervalSeconds), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                if (!ct.IsCancellationRequested && NotifyOnUnknownDevice && Compatibility.Kind == RouterCompatibilityKind.SupportedTenda)
+                {
+                    await RefreshQosAsync();
+                }
+            }
+            else
             {
                 break;
             }

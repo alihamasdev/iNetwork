@@ -1,13 +1,14 @@
+using INetwork.Models;
+using INetwork.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppLifecycle;
 
 namespace INetwork;
 
 public static class Program
 {
     public const string GuiInstanceMutexName = @"Local\iNetwork.GuiInstance";
-    private const string SingleInstanceKey = "iNetwork.Main";
+    private const string ActivateEventName = @"Local\iNetwork.ActivateEvent";
 
     public static bool IsGuiRunning()
     {
@@ -22,27 +23,170 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        WinRT.ComWrappersSupport.InitializeComWrappers();
-
-        var mainInstance = AppInstance.FindOrRegisterForKey(SingleInstanceKey);
-        if (!mainInstance.IsCurrent)
+        try
         {
-            var activatedArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-            mainInstance.RedirectActivationToAsync(activatedArgs).AsTask().GetAwaiter().GetResult();
+            // Headless one-shot check invoked by Windows Task Scheduler ("iNetwork Background Monitor").
+            // Intercepted BEFORE WinUI / XAML initializes so there is zero window, zero taskbar flash, and 0 MB RAM between checks.
+            if (args.Any(a => a.Equals("--background-check", StringComparison.OrdinalIgnoreCase)))
+            {
+                RunHeadlessBackgroundCheckAsync().GetAwaiter().GetResult();
+                return 0;
+            }
+
+            using var guiMutex = new Mutex(initiallyOwned: true, name: GuiInstanceMutexName, out var createdNew);
+            if (!createdNew)
+            {
+                if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var existingEvent))
+                {
+                    using (existingEvent)
+                    {
+                        existingEvent.Set();
+                    }
+                }
+                return 0;
+            }
+
+            using var activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            using var listenerCts = new CancellationTokenSource();
+            var listenerThread = new Thread(() =>
+            {
+                var handles = new WaitHandle[] { activateEvent, listenerCts.Token.WaitHandle };
+                while (WaitHandle.WaitAny(handles) == 0)
+                {
+                    App.BringToFront();
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "iNetwork.SingleInstanceListener"
+            };
+            listenerThread.Start();
+
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+
+            Application.Start(p =>
+            {
+                var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+                SynchronizationContext.SetSynchronizationContext(context);
+                _ = new App();
+            });
+
+            listenerCts.Cancel();
             return 0;
         }
-
-        mainInstance.Activated += (_, _) => App.BringToFront();
-
-        using var guiMutex = new Mutex(initiallyOwned: true, name: GuiInstanceMutexName, out _);
-
-        Application.Start(p =>
+        catch (Exception ex)
         {
-            var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
-            SynchronizationContext.SetSynchronizationContext(context);
-            _ = new App();
-        });
+            try
+            {
+                File.WriteAllText(@"C:\iNetwork-dev\crash.log", $"{DateTime.Now}: {ex}\n");
+            }
+            catch { }
+            return 1;
+        }
+    }
 
-        return 0;
+    private static async Task RunHeadlessBackgroundCheckAsync()
+    {
+        // If the main GUI app is already running, let it handle polling & alerts and exit immediately.
+        if (IsGuiRunning()) return;
+
+        var settings = SettingsStore.Load();
+        if (!settings.NotifyOnUnknownDevice) return;
+
+        // Respect the user's configured Background Check interval (60s..210s).
+        var configuredInterval = SettingsStore.NormalizeBackgroundInterval(settings.BackgroundPollingIntervalSeconds);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (settings.LastBackgroundCheckUnixSeconds > 0 &&
+            (now - settings.LastBackgroundCheckUnixSeconds) < (configuredInterval - 2))
+        {
+            return;
+        }
+
+        settings.LastBackgroundCheckUnixSeconds = now;
+        SettingsStore.Save(settings);
+
+        var gateway = GatewayDiscoveryService.DetectDefaultGateway();
+        if (string.IsNullOrWhiteSpace(gateway)) return;
+
+        // Skip unsupported / hotspot gateways cached by MAC to avoid unnecessary HTTP probes.
+        var gatewayMac = RouterFingerprintService.LookupGatewayMAC(gateway);
+        if (gatewayMac is not null)
+        {
+            var cached = RouterCompatibilityCache.Load(gatewayMac);
+            if (cached is not null && cached.Kind != RouterCompatibilityKind.SupportedTenda)
+            {
+                return;
+            }
+        }
+
+        var savedPassword = CredentialStore.LoadPassword(gateway);
+        using var adapter = new TendaRouterAdapter();
+        adapter.Configure(gateway, savedPassword);
+
+        RouterQosSnapshot snapshot;
+        try
+        {
+            snapshot = await adapter.FetchQosAsync();
+        }
+        catch
+        {
+            return;
+        }
+
+        var existing = DeviceStore.Load();
+        var shouldNotify = existing.Count > 0;
+        var knownMacs = new HashSet<string>(existing.Select(d => d.MacAddress), StringComparer.OrdinalIgnoreCase);
+        var dirty = false;
+        var sentNotification = false;
+
+        foreach (var live in snapshot.OnlineDevices)
+        {
+            if (knownMacs.Contains(live.MacAddress)) continue;
+
+            var vendor = OuiVendorService.Shared.LookupVendor(live.MacAddress);
+            var model = OuiVendorService.Shared.InferModel(live.RouterHostname, vendor, live.IsThisDevice);
+            var category = OuiVendorService.Shared.GuessCategory(live.RouterHostname, vendor, live.IsThisDevice);
+
+            var newDevice = new KnownDevice
+            {
+                MacAddress = live.MacAddress,
+                CustomName = string.IsNullOrWhiteSpace(live.RouterRemark) ? null : live.RouterRemark.Trim(),
+                LastRouterHostname = live.RouterHostname,
+                LastIPAddress = live.IpAddress,
+                VendorName = vendor,
+                Category = category,
+                DeviceModel = model,
+                IsTrusted = live.IsThisDevice,
+                SavedDownloadLimitKBps = live.DownloadLimitKBps,
+                SavedUploadLimitKBps = live.UploadLimitKBps,
+                IsBlocked = live.IsBlocked,
+                FirstSeenAt = snapshot.FetchedAt,
+                LastSeenAt = snapshot.FetchedAt
+            };
+
+            existing.Add(newDevice);
+            knownMacs.Add(live.MacAddress);
+            dirty = true;
+
+            if (shouldNotify && !newDevice.IsTrusted)
+            {
+                if (NotificationService.NotifyNewDevice(newDevice.DisplayName, live.IpAddress, live.MacAddress))
+                {
+                    sentNotification = true;
+                }
+            }
+        }
+
+        if (dirty)
+        {
+            DeviceStore.Save(existing);
+        }
+
+        // Brief pause so Windows Notification Platform finishes handing off the toast before exit.
+        if (sentNotification)
+        {
+            await Task.Delay(350);
+            NotificationService.Unregister();
+        }
     }
 }

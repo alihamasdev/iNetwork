@@ -8,6 +8,10 @@ public sealed class AppSettingsData
     public SpeedUnit SpeedUnit { get; set; } = SpeedUnit.Mixed;
     public double PollingIntervalSeconds { get; set; } = AppConfig.DefaultPollingIntervalSeconds;
     public bool ShowStaticIPPin { get; set; } = true;
+    public bool HasInitializedLaunchAtLogin { get; set; }
+    public bool NotifyOnUnknownDevice { get; set; } = true;
+    public int BackgroundPollingIntervalSeconds { get; set; } = 60;
+    public double LastBackgroundCheckUnixSeconds { get; set; }
 }
 
 public static class SettingsStore
@@ -35,6 +39,7 @@ public static class SettingsStore
                     if (data is not null)
                     {
                         data.PollingIntervalSeconds = Math.Clamp(data.PollingIntervalSeconds, 1.0, 5.0);
+                        data.BackgroundPollingIntervalSeconds = NormalizeBackgroundInterval(data.BackgroundPollingIntervalSeconds);
                         return data;
                     }
                 }
@@ -46,6 +51,14 @@ public static class SettingsStore
 
             return new AppSettingsData();
         });
+    }
+
+    public static int NormalizeBackgroundInterval(int seconds)
+    {
+        int[] valid = [60, 90, 120, 150, 180, 210];
+        if (valid.Contains(seconds)) return seconds;
+        if (seconds > 210) return 210;
+        return 60;
     }
 
     public static void Save(AppSettingsData data)

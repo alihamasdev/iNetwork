@@ -18,7 +18,7 @@
                     BorderThickness="1"
                     CornerRadius="{StaticResource GroupedCardCornerRadius}">
                     <StackPanel>
-                        <!-- Open at Login (UI-only for now) -->
+                        <!-- Open at Login (two-way synced with Windows Settings -> Apps -> Startup) -->
                         <Grid Padding="20,16" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -30,7 +30,7 @@
                                 <TextBlock Text="Open at Login" FontSize="14" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="Automatically open iNetwork when Windows starts." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="OpenAtLoginToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="OpenAtLoginToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="OpenAtLoginToggle_Toggled" />
                         </Grid>
 
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -87,7 +87,7 @@
 
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-                        <!-- New Device Alerts (UI-only for now) -->
+                        <!-- New Device Alerts (master toggle for in-app & headless background alerts) -->
                         <Grid Padding="20,16" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -99,7 +99,7 @@
                                 <TextBlock Text="New Device Alerts" FontSize="14" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="Notify when an unverified device joins your Wi-Fi, even in the background." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="NewDeviceAlertsToggle" Grid.Column="2" MinWidth="0" IsOn="True" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="NewDeviceAlertsToggle" Grid.Column="2" MinWidth="0" IsOn="True" VerticalAlignment="Center" Toggled="NewDeviceAlertsToggle_Toggled" />
                         </Grid>
 
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -132,7 +132,7 @@
 
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-                        <!-- Background Check Interval (UI-only for now) -->
+                        <!-- Background Check Interval (60s-210s) -->
                         <Grid Padding="20,16" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -149,13 +149,14 @@
                                 Grid.Column="2"
                                 MinWidth="140"
                                 SelectedIndex="0"
-                                VerticalAlignment="Center">
-                                <ComboBoxItem Content="30 seconds" Tag="30" />
+                                VerticalAlignment="Center"
+                                SelectionChanged="BackgroundIntervalComboBox_SelectionChanged">
                                 <ComboBoxItem Content="60 seconds" Tag="60" />
                                 <ComboBoxItem Content="90 seconds" Tag="90" />
                                 <ComboBoxItem Content="120 seconds" Tag="120" />
                                 <ComboBoxItem Content="150 seconds" Tag="150" />
                                 <ComboBoxItem Content="180 seconds" Tag="180" />
+                                <ComboBoxItem Content="210 seconds" Tag="210" />
                             </ComboBox>
                         </Grid>
                     </StackPanel>

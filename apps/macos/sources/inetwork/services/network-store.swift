@@ -51,10 +51,10 @@ final class NetworkStore {
 
     var backgroundPollingInterval: Int = {
         let saved = UserDefaults.standard.integer(forKey: "backgroundPollingInterval")
-        let valid = [30, 60, 90, 120, 150, 180]
+        let valid = [60, 90, 120, 150, 180, 210]
         if valid.contains(saved) { return saved }
-        if saved > 180 { return 180 }
-        return 30
+        if saved > 210 { return 210 }
+        return 60
     }() {
         didSet {
             UserDefaults.standard.set(backgroundPollingInterval, forKey: "backgroundPollingInterval")
@@ -506,7 +506,7 @@ final class NetworkStore {
                     let sleepNs = UInt64(max(1.0, self.pollingInterval) * 1_000_000_000)
                     try? await Task.sleep(nanoseconds: sleepNs)
                 } else if shouldBackgroundQosPoll {
-                    let sleepNs = UInt64(max(30, self.backgroundPollingInterval) * 1_000_000_000)
+                    let sleepNs = UInt64(max(60, self.backgroundPollingInterval) * 1_000_000_000)
                     try? await Task.sleep(nanoseconds: sleepNs)
                     if !Task.isCancelled && self.notifyOnUnknownDevice && self.compatibility == .supportedTenda {
                         await self.refreshQosNow()
