@@ -7,6 +7,12 @@ using INetwork.Models;
 
 namespace INetwork.Services;
 
+public sealed class RouterQuickSetupRequiredException(Uri setupUri)
+    : Exception($"Router requires initial setup at {setupUri.AbsoluteUri}.")
+{
+    public Uri SetupUri { get; } = setupUri;
+}
+
 public sealed class TendaRouterAdapter : IDisposable
 {
     private readonly CookieContainer _cookies = new();
@@ -664,6 +670,11 @@ public sealed class TendaRouterAdapter : IDisposable
 
         using var response = await _http.GetAsync(uri, ct);
 
+        if (TryDetectQuickSetupUri(response, null) is { } redirectSetupUri)
+        {
+            throw new RouterQuickSetupRequiredException(redirectSetupUri);
+        }
+
         if (response.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
         {
             if (allowAuthRetry && !string.IsNullOrEmpty(_password))
@@ -679,6 +690,10 @@ public sealed class TendaRouterAdapter : IDisposable
 
         if (body.StartsWith('<'))
         {
+            if (TryDetectQuickSetupUri(response, body) is { } htmlSetupUri)
+            {
+                throw new RouterQuickSetupRequiredException(htmlSetupUri);
+            }
             if (allowAuthRetry && !string.IsNullOrEmpty(_password))
             {
                 await LoginAsync(ct);
@@ -696,6 +711,11 @@ public sealed class TendaRouterAdapter : IDisposable
         using var content = new StringContent(encoded, Encoding.UTF8, "application/x-www-form-urlencoded");
         using var response = await _http.PostAsync(new Uri($"http://{Host}{path}"), content, ct);
 
+        if (TryDetectQuickSetupUri(response, null) is { } setupUri)
+        {
+            throw new RouterQuickSetupRequiredException(setupUri);
+        }
+
         if (response.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
         {
             if (allowAuthRetry && !string.IsNullOrEmpty(_password))
@@ -708,6 +728,38 @@ public sealed class TendaRouterAdapter : IDisposable
         }
 
         response.EnsureSuccessStatusCode();
+    }
+
+    private Uri? TryDetectQuickSetupUri(HttpResponseMessage response, string? body)
+    {
+        var baseUri = new Uri($"http://{Host}/");
+        var fallbackUri = new Uri(baseUri, "quickset.html");
+
+        if (response.Headers.Location is { } location)
+        {
+            var locStr = location.ToString();
+            if (locStr.Contains("quickset", StringComparison.OrdinalIgnoreCase))
+            {
+                return location.IsAbsoluteUri ? location : new Uri(baseUri, location);
+            }
+        }
+
+        if (response.RequestMessage?.RequestUri is { } finalUri &&
+            finalUri.AbsolutePath.Contains("quickset", StringComparison.OrdinalIgnoreCase))
+        {
+            return finalUri;
+        }
+
+        if (!string.IsNullOrEmpty(body))
+        {
+            var preview = body.Length > 512 ? body[..512] : body;
+            if (preview.Contains("quickset.html", StringComparison.OrdinalIgnoreCase))
+            {
+                return fallbackUri;
+            }
+        }
+
+        return null;
     }
 
     private async Task LoginAsync(CancellationToken ct)

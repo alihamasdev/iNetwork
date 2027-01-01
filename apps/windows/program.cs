@@ -33,6 +33,22 @@ public static class Program
                 return 0;
             }
 
+            // Headless elevated ETW bandwidth helper invoked on-demand by the Current Usage page.
+            var usageIdx = Array.FindIndex(args, a => a.Equals("--usage-helper", StringComparison.OrdinalIgnoreCase));
+            if (usageIdx >= 0 && usageIdx + 2 < args.Length && int.TryParse(args[usageIdx + 2], out var parentPid))
+            {
+                UsageEtwHelper.Run(args[usageIdx + 1], parentPid);
+                return 0;
+            }
+
+            // On-demand Manual Windows Service (`iNetworkUsageHelper`) registered by the installer
+            // for UAC-free Current Usage monitoring.
+            if (args.Any(a => a.Equals("--usage-service", StringComparison.OrdinalIgnoreCase)))
+            {
+                UsageServiceHost.RunAsWindowsService();
+                return 0;
+            }
+
             using var guiMutex = new Mutex(initiallyOwned: true, name: GuiInstanceMutexName, out var createdNew);
             if (!createdNew)
             {
@@ -76,11 +92,7 @@ public static class Program
         }
         catch (Exception ex)
         {
-            try
-            {
-                File.WriteAllText(@"C:\iNetwork-dev\crash.log", $"{DateTime.Now}: {ex}\n");
-            }
-            catch { }
+            App.WriteCrashLog(ex.ToString());
             return 1;
         }
     }

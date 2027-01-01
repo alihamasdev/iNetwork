@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using INetwork.Services;
 using INetwork.Views;
@@ -18,6 +19,7 @@ public sealed partial class MainWindow : Window
     public static IntPtr WindowHandle { get; private set; }
     private readonly NetworkStore _store;
     private bool _isShowingPasswordDialog;
+    private bool _isShowingQuickSetupDialog;
 
     public MainWindow()
     {
@@ -167,6 +169,11 @@ public sealed partial class MainWindow : Window
             NavView.SelectedItem = DevicesNavItem;
             _store.SetActiveRoute("devices");
         }
+        else if (e.SourcePageType == typeof(CurrentUsagePage))
+        {
+            NavView.SelectedItem = CurrentUsageNavItem;
+            _store.SetActiveRoute("usage");
+        }
         else if (e.SourcePageType == typeof(SavedDevicesPage))
         {
             NavView.SelectedItem = DevicesNavItem;
@@ -233,6 +240,7 @@ public sealed partial class MainWindow : Window
         {
             "status" => typeof(StatusPage),
             "devices" => typeof(DevicesPage),
+            "usage" => typeof(CurrentUsagePage),
             "staticip" => typeof(StaticIPPage),
             "portfwd" => typeof(PortForwardingPage),
             "remote" => typeof(RemoteAccessPage),
@@ -261,6 +269,10 @@ public sealed partial class MainWindow : Window
         {
             _ = ShowAdminPasswordDialogAsync();
         }
+        else if (e.PropertyName == nameof(NetworkStore.QuickSetupUri) && _store.QuickSetupUri is not null)
+        {
+            _ = ShowQuickSetupDialogAsync(_store.QuickSetupUri);
+        }
         else if (e.PropertyName is nameof(NetworkStore.Compatibility) or nameof(NetworkStore.IsCheckingCompatibility))
         {
             UpdateCompatibilityOverlay();
@@ -269,9 +281,10 @@ public sealed partial class MainWindow : Window
 
     private void UpdateCompatibilityOverlay()
     {
-        var isSettings = ContentFrame.CurrentSourcePageType == typeof(SettingsPage);
+        var isSettingsOrUsage = ContentFrame.CurrentSourcePageType == typeof(SettingsPage)
+            || ContentFrame.CurrentSourcePageType == typeof(CurrentUsagePage);
         var compat = _store.Compatibility;
-        var showOverlay = !isSettings && compat.Kind != RouterCompatibilityKind.SupportedTenda;
+        var showOverlay = !isSettingsOrUsage && compat.Kind != RouterCompatibilityKind.SupportedTenda;
 
         UnsupportedRouterOverlay.Visibility = showOverlay ? Visibility.Visible : Visibility.Collapsed;
         ContentFrame.Visibility = showOverlay ? Visibility.Collapsed : Visibility.Visible;
@@ -342,6 +355,56 @@ public sealed partial class MainWindow : Window
     private async void UnsupportedRetryButton_Click(object sender, RoutedEventArgs e)
     {
         await _store.RecheckCompatibilityAsync();
+    }
+
+    private async Task ShowQuickSetupDialogAsync(Uri setupUri)
+    {
+        if (_isShowingQuickSetupDialog || _isShowingPasswordDialog || Content.XamlRoot is null) return;
+        _isShowingQuickSetupDialog = true;
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = "Router Setup Required",
+                Content = new TextBlock
+                {
+                    Text = $"Your router at {_store.RouterHost} hasn't finished initial setup. We opened Quick Setup in your browser—complete it there, then come back to iNetwork.",
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 380
+                },
+                PrimaryButtonText = "Retry",
+                SecondaryButtonText = "Open Setup Page",
+                CloseButtonText = "Quit",
+                DefaultButton = ContentDialogButton.Primary
+            };
+
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary)
+            {
+                _store.QuickSetupUri = null;
+                _ = _store.RefreshNowAsync();
+            }
+            else if (result == ContentDialogResult.Secondary)
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(setupUri.AbsoluteUri) { UseShellExecute = true });
+                }
+                catch { }
+                _store.QuickSetupUri = null;
+                _ = _store.RefreshNowAsync();
+            }
+            else
+            {
+                Application.Current.Exit();
+            }
+        }
+        finally
+        {
+            _isShowingQuickSetupDialog = false;
+        }
     }
 
     private async Task ShowAdminPasswordDialogAsync()

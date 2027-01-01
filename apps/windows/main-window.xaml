@@ -45,6 +45,11 @@
                         <InfoBadge x:Name="DevicesCountBadge" Value="0" Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="CurrentUsageNavItem" Content="Current Usage" Tag="usage" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE9D9;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
 
                 <NavigationViewItemSeparator />
 

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
 using INetwork.Models;
@@ -29,6 +30,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private string? _currentGatewayMac;
     private bool _isCurrentGatewayVerifiedSupported;
     private int _consecutiveFailureCount;
+    private Uri? _didAutoOpenQuickSetupUri;
     private bool _disposed;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -38,12 +40,14 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     public event EventHandler<KnownDevice>? UnknownDeviceDetected;
 
     public TendaRouterAdapter Adapter => _adapter;
+    public DeviceUsageMonitor UsageMonitor { get; }
     public DhcpPoolConfig DhcpPool { get; private set; } = DhcpPoolConfig.Default;
     public IReadOnlyDictionary<string, StaticIPReservation> StaticIPByMac => _staticIPByMac;
 
     public NetworkStore(DispatcherQueue dispatcher)
     {
         _dispatcher = dispatcher;
+        UsageMonitor = new DeviceUsageMonitor(dispatcher);
         _settings = SettingsStore.Load();
         LaunchAtLoginService.RegisterDefaultOnFirstLaunchIfNeeded(_settings);
         _openAtLogin = LaunchAtLoginService.IsEnabled;
@@ -121,6 +125,13 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     {
         get => _requiresAdminPassword;
         set => SetField(ref _requiresAdminPassword, value);
+    }
+
+    private Uri? _quickSetupUri;
+    public Uri? QuickSetupUri
+    {
+        get => _quickSetupUri;
+        set => SetField(ref _quickSetupUri, value);
     }
 
     public IReadOnlyList<LiveSpeedPoint> LiveSpeedHistory => _speedHistory;
@@ -256,6 +267,10 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     {
         if (_isWindowOpen == open) return;
         _isWindowOpen = open;
+        if (!open)
+        {
+            UsageMonitor.Stop();
+        }
         StartPolling();
     }
 
@@ -445,6 +460,8 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private void MarkConnectedIfNeeded()
     {
         _consecutiveFailureCount = 0;
+        QuickSetupUri = null;
+        _didAutoOpenQuickSetupUri = null;
         ConnectionError = null;
         RequiresAdminPassword = false;
         Compatibility = RouterCompatibility.SupportedTenda;
@@ -500,6 +517,24 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private async Task HandleRouterErrorAsync(Exception ex)
     {
         if (ex is OperationCanceledException) return;
+
+        if (ex is RouterQuickSetupRequiredException quickSetup)
+        {
+            Compatibility = RouterCompatibility.SupportedTenda;
+            RequiresAdminPassword = false;
+            ConnectionError = null;
+            QuickSetupUri = quickSetup.SetupUri;
+            if (_didAutoOpenQuickSetupUri != quickSetup.SetupUri)
+            {
+                _didAutoOpenQuickSetupUri = quickSetup.SetupUri;
+                try
+                {
+                    Process.Start(new ProcessStartInfo(quickSetup.SetupUri.AbsoluteUri) { UseShellExecute = true });
+                }
+                catch { }
+            }
+            return;
+        }
 
         if (ex is RouterAuthRequiredException)
         {
@@ -619,6 +654,8 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
         Overview = RouterOverview.Empty;
         ConnectionError = null;
         RequiresAdminPassword = false;
+        QuickSetupUri = null;
+        _didAutoOpenQuickSetupUri = null;
 
         _adminPassword = CredentialStore.LoadPassword(detected);
         _adapter.Configure(detected, _adminPassword);
@@ -1116,6 +1153,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
         _disposed = true;
         NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        UsageMonitor.Dispose();
         StopPolling();
         _adapter.Dispose();
     }
