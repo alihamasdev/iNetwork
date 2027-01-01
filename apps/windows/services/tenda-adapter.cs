@@ -564,6 +564,17 @@ public sealed class TendaRouterAdapter : IDisposable
         }, ct);
     }
 
+    public async Task<bool> FetchHasLoginPasswordAsync(CancellationToken ct = default)
+    {
+        var json = await GetModulesAsync("/goform/getSysTools", "loginAuth", ct);
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("loginAuth", out var auth))
+        {
+            return GetStr(auth, "hasLoginPwd").Equals("true", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
     public async Task RebootRouterAsync(CancellationToken ct = default)
     {
         await PostFormAsync("/goform/sysReboot", new Dictionary<string, string>

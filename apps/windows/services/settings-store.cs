@@ -24,43 +24,52 @@ public static class SettingsStore
 
     public static AppSettingsData Load()
     {
-        try
+        return DeviceStore.WithStoreLock(() =>
         {
-            if (File.Exists(SettingsPath))
+            try
             {
-                var json = File.ReadAllText(SettingsPath);
-                var data = JsonSerializer.Deserialize<AppSettingsData>(json, JsonOptions);
-                if (data is not null)
+                if (File.Exists(SettingsPath))
                 {
-                    data.PollingIntervalSeconds = Math.Clamp(data.PollingIntervalSeconds, 1.0, 5.0);
-                    return data;
+                    var json = File.ReadAllText(SettingsPath);
+                    var data = JsonSerializer.Deserialize<AppSettingsData>(json, JsonOptions);
+                    if (data is not null)
+                    {
+                        data.PollingIntervalSeconds = Math.Clamp(data.PollingIntervalSeconds, 1.0, 5.0);
+                        return data;
+                    }
                 }
             }
-        }
-        catch
-        {
-            // Fall back to defaults on corrupted file.
-        }
+            catch
+            {
+                // Fall back to defaults on corrupted file.
+            }
 
-        return new AppSettingsData();
+            return new AppSettingsData();
+        });
     }
 
     public static void Save(AppSettingsData data)
     {
-        try
+        DeviceStore.WithStoreLock(() =>
         {
-            var dir = Path.GetDirectoryName(SettingsPath);
-            if (!string.IsNullOrEmpty(dir))
+            try
             {
-                Directory.CreateDirectory(dir);
-            }
+                var dir = Path.GetDirectoryName(SettingsPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
 
-            var json = JsonSerializer.Serialize(data, JsonOptions);
-            File.WriteAllText(SettingsPath, json);
-        }
-        catch
-        {
-            // Ignore write failures cleanly.
-        }
+                var json = JsonSerializer.Serialize(data, JsonOptions);
+                var tmpPath = $"{SettingsPath}.{Environment.ProcessId}.tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, SettingsPath, overwrite: true);
+            }
+            catch
+            {
+                // Ignore write failures cleanly.
+            }
+            return true;
+        });
     }
 }

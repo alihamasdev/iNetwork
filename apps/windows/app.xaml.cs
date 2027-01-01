@@ -4,7 +4,12 @@ namespace INetwork;
 
 public partial class App : Application
 {
-    private MainWindow? _mainWindow;
+    private static MainWindow? _mainWindow;
+
+    public static void BringToFront()
+    {
+        _mainWindow?.BringToFront();
+    }
 
     public App()
     {

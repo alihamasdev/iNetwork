@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
 using INetwork.Models;
 using Microsoft.UI.Dispatching;
@@ -15,15 +16,26 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private readonly Dictionary<string, LiveDevice> _liveByMac = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (int Down, int Up)> _pendingLimitOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, StaticIPReservation> _staticIPByMac = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _lastAutoRestoreAttempt = new(StringComparer.OrdinalIgnoreCase);
 
-    private CancellationTokenSource? _pollingCts;
+    private CancellationTokenSource? _statusPollingCts;
+    private CancellationTokenSource? _qosPollingCts;
     private string? _adminPassword;
+    private bool _isWindowOpen = true;
     private bool _pollQosLive;
+    private bool _hasSeededInitialData;
+    private bool _hasCompletedInitialPoll;
+    private bool _hasVerifiedLoginPasswordState;
+    private string? _currentGatewayMac;
+    private bool _isCurrentGatewayVerifiedSupported;
+    private int _consecutiveFailureCount;
+    private bool _disposed;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? SpeedHistoryUpdated;
     public event EventHandler? DevicesUpdated;
     public event EventHandler? StaticIPsUpdated;
+    public event EventHandler<KnownDevice>? UnknownDeviceDetected;
 
     public TendaRouterAdapter Adapter => _adapter;
     public DhcpPoolConfig DhcpPool { get; private set; } = DhcpPoolConfig.Default;
@@ -42,8 +54,42 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             }
         }
 
-        RouterHost = GatewayDiscoveryService.DetectDefaultGateway() ?? AppConfig.DefaultRouterHost;
+        var detectedGateway = GatewayDiscoveryService.DetectDefaultGateway();
+        RouterHost = detectedGateway ?? AppConfig.DefaultRouterHost;
+        _adminPassword = CredentialStore.LoadPassword(RouterHost);
         _adapter.Configure(RouterHost, _adminPassword);
+
+        if (!string.IsNullOrWhiteSpace(detectedGateway))
+        {
+            _currentGatewayMac = RouterFingerprintService.LookupGatewayMAC(RouterHost);
+            ApplyCachedCompatibility(RouterHost, _currentGatewayMac);
+        }
+        else
+        {
+            Compatibility = RouterCompatibility.Offline;
+        }
+
+        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+    }
+
+    private RouterCompatibility _compatibility = RouterCompatibility.SupportedTenda;
+    public RouterCompatibility Compatibility
+    {
+        get => _compatibility;
+        private set
+        {
+            if (Equals(_compatibility, value)) return;
+            _compatibility = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private bool _isCheckingCompatibility;
+    public bool IsCheckingCompatibility
+    {
+        get => _isCheckingCompatibility;
+        private set => SetField(ref _isCheckingCompatibility, value);
     }
 
     private string _routerHost = AppConfig.DefaultRouterHost;
@@ -101,7 +147,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             _settings.PollingIntervalSeconds = clamped;
             SettingsStore.Save(_settings);
             OnPropertyChanged();
-            RestartPolling();
+            StartPolling();
         }
     }
 
@@ -156,15 +202,21 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
         await RefreshStaticIPsAsync();
     }
 
+    public void SetWindowOpen(bool open)
+    {
+        if (_isWindowOpen == open) return;
+        _isWindowOpen = open;
+        StartPolling();
+    }
+
     public void SetActiveRoute(string routeTag)
     {
         var wantsQos = routeTag is "devices" or "saved";
         if (_pollQosLive == wantsQos) return;
         _pollQosLive = wantsQos;
-        if (wantsQos)
-        {
-            _ = RefreshQosAsync();
-        }
+        // Only switch the QoS polling loop when entering or leaving Devices routes;
+        // Status polling continues uninterrupted across all pages.
+        StartQosPolling();
     }
 
     public List<MergedDevice> GetMergedDevices()
@@ -176,80 +228,417 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     public void StartPolling()
     {
-        RestartPolling();
+        if (Compatibility.Kind != RouterCompatibilityKind.SupportedTenda)
+        {
+            StopPolling();
+            return;
+        }
+
+        if (!_hasSeededInitialData)
+        {
+            _hasSeededInitialData = true;
+            // One-shot initial seed so Devices, Saved Devices, and Static IP pins have instant data
+            if (!_pollQosLive)
+            {
+                _ = RefreshQosAsync();
+            }
+            _ = RefreshStaticIPsAsync();
+        }
+
+        StartStatusPolling();
+        StartQosPolling();
     }
 
     public void StopPolling()
     {
-        _pollingCts?.Cancel();
-        _pollingCts?.Dispose();
-        _pollingCts = null;
+        _statusPollingCts?.Cancel();
+        _statusPollingCts?.Dispose();
+        _statusPollingCts = null;
+
+        _qosPollingCts?.Cancel();
+        _qosPollingCts?.Dispose();
+        _qosPollingCts = null;
     }
 
     public void SetAdminPassword(string password)
     {
         _adminPassword = password;
+        CredentialStore.SavePassword(RouterHost, password);
         RequiresAdminPassword = false;
         _adapter.Configure(RouterHost, _adminPassword);
         _ = RefreshNowAsync();
     }
 
+    public async Task RecheckCompatibilityAsync()
+    {
+        if (IsCheckingCompatibility) return;
+        IsCheckingCompatibility = true;
+        try
+        {
+            var detected = GatewayDiscoveryService.DetectDefaultGateway();
+            if (string.IsNullOrWhiteSpace(detected))
+            {
+                Compatibility = RouterCompatibility.Offline;
+                StopPolling();
+                return;
+            }
+
+            RouterHost = detected;
+            _adminPassword = CredentialStore.LoadPassword(detected);
+            _adapter.Configure(detected, _adminPassword);
+
+            // Try the real Tenda status endpoint first so an already-supported router recovers directly.
+            try
+            {
+                var snapshot = await _adapter.FetchStatusAsync();
+                var mac = RouterFingerprintService.LookupGatewayMAC(detected);
+                _currentGatewayMac = mac;
+                _isCurrentGatewayVerifiedSupported = true;
+                _consecutiveFailureCount = 0;
+                Compatibility = RouterCompatibility.SupportedTenda;
+                ConnectionError = null;
+                if (mac is not null)
+                {
+                    RouterCompatibilityCache.Save(RouterCompatibility.SupportedTenda, mac);
+                }
+                ApplyStatusSnapshot(snapshot);
+                StartPolling();
+                return;
+            }
+            catch (RouterAuthRequiredException)
+            {
+                Compatibility = RouterCompatibility.SupportedTenda;
+                RequiresAdminPassword = true;
+                ConnectionError = null;
+                return;
+            }
+            catch
+            {
+                // Fall through to full fingerprinting.
+            }
+
+            var result = await RouterFingerprintService.DetectAsync(detected);
+            _currentGatewayMac = RouterFingerprintService.LookupGatewayMAC(detected);
+            _isCurrentGatewayVerifiedSupported = result.Kind == RouterCompatibilityKind.SupportedTenda;
+            Compatibility = result;
+            if (result.Kind == RouterCompatibilityKind.SupportedTenda)
+            {
+                ConnectionError = null;
+                await RefreshNowAsync();
+                StartPolling();
+            }
+            else
+            {
+                StopPolling();
+            }
+        }
+        finally
+        {
+            IsCheckingCompatibility = false;
+        }
+    }
+
     public async Task RefreshNowAsync()
     {
-        var detected = GatewayDiscoveryService.DetectDefaultGateway();
-        if (!string.IsNullOrWhiteSpace(detected) && detected != RouterHost)
-        {
-            RouterHost = detected;
-            _adapter.Configure(RouterHost, _adminPassword);
-            _speedHistory.Clear();
-        }
+        SyncDetectedGateway();
+        if (Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
 
         try
         {
             var snapshot = await _adapter.FetchStatusAsync();
-            Overview = snapshot.Overview;
-            ConnectionError = null;
-            RequiresAdminPassword = false;
-
-            _speedHistory.Add(new LiveSpeedPoint(
-                snapshot.FetchedAt,
-                snapshot.Overview.TotalDownloadKBps,
-                snapshot.Overview.TotalUploadKBps));
-
-            if (_speedHistory.Count > AppConfig.MaxLiveChartPoints)
-            {
-                _speedHistory.RemoveAt(0);
-            }
-
-            SpeedHistoryUpdated?.Invoke(this, EventArgs.Empty);
-        }
-        catch (RouterAuthRequiredException)
-        {
-            RequiresAdminPassword = true;
-            ConnectionError = null;
+            MarkConnectedIfNeeded();
+            ApplyStatusSnapshot(snapshot);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Overview = RouterOverview.Empty;
-            ConnectionError = $"Cannot reach your router at {RouterHost}";
+            await HandleRouterErrorAsync(ex);
         }
     }
 
     public async Task RefreshQosAsync()
     {
+        SyncDetectedGateway();
+        if (Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
+
         try
         {
             var snapshot = await _adapter.FetchQosAsync();
+            MarkConnectedIfNeeded();
             ReconcileQosSnapshot(snapshot);
             DevicesUpdated?.Invoke(this, EventArgs.Empty);
         }
-        catch (RouterAuthRequiredException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            RequiresAdminPassword = true;
+            await HandleRouterErrorAsync(ex);
+        }
+    }
+
+    private void ApplyStatusSnapshot(RouterStatusSnapshot snapshot)
+    {
+        Overview = snapshot.Overview;
+        ConnectionError = null;
+        RequiresAdminPassword = false;
+
+        _speedHistory.Add(new LiveSpeedPoint(
+            snapshot.FetchedAt,
+            snapshot.Overview.TotalDownloadKBps,
+            snapshot.Overview.TotalUploadKBps));
+
+        if (_speedHistory.Count > AppConfig.MaxLiveChartPoints)
+        {
+            _speedHistory.RemoveAt(0);
+        }
+
+        SpeedHistoryUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void MarkConnectedIfNeeded()
+    {
+        _consecutiveFailureCount = 0;
+        ConnectionError = null;
+        RequiresAdminPassword = false;
+        Compatibility = RouterCompatibility.SupportedTenda;
+
+        if (!_isCurrentGatewayVerifiedSupported)
+        {
+            _isCurrentGatewayVerifiedSupported = true;
+            var mac = _currentGatewayMac ?? RouterFingerprintService.LookupGatewayMAC(RouterHost);
+            if (mac is not null)
+            {
+                _currentGatewayMac = mac;
+                RouterCompatibilityCache.Save(RouterCompatibility.SupportedTenda, mac);
+            }
+        }
+        else if (_currentGatewayMac is null)
+        {
+            var mac = RouterFingerprintService.LookupGatewayMAC(RouterHost);
+            if (mac is not null)
+            {
+                _currentGatewayMac = mac;
+                RouterCompatibilityCache.Save(RouterCompatibility.SupportedTenda, mac);
+            }
+        }
+
+        if (!_hasVerifiedLoginPasswordState)
+        {
+            _hasVerifiedLoginPasswordState = true;
+            _ = ClearStalePasswordIfRemovedAsync();
+        }
+    }
+
+    private async Task ClearStalePasswordIfRemovedAsync()
+    {
+        var host = RouterHost;
+        if (CredentialStore.LoadPassword(host) is null) return;
+
+        try
+        {
+            var hasPwd = await _adapter.FetchHasLoginPasswordAsync();
+            if (!hasPwd && RouterHost == host)
+            {
+                CredentialStore.DeletePassword(host);
+                _adminPassword = null;
+                _adapter.Configure(host, null);
+            }
         }
         catch
         {
-            // Keep last known devices on transient poll failure.
+            // Ignore transient check failure.
+        }
+    }
+
+    private async Task HandleRouterErrorAsync(Exception ex)
+    {
+        if (ex is OperationCanceledException) return;
+
+        if (ex is RouterAuthRequiredException)
+        {
+            Compatibility = RouterCompatibility.SupportedTenda;
+            RequiresAdminPassword = true;
+            ConnectionError = null;
+            return;
+        }
+
+        _consecutiveFailureCount++;
+
+        // If this gateway MAC is already verified as a supported Tenda, never flip to
+        // "Unsupported Router" on transient hiccups — only check if the network actually changed.
+        if (_isCurrentGatewayVerifiedSupported)
+        {
+            var detectedIP = GatewayDiscoveryService.DetectDefaultGateway();
+            if (string.IsNullOrWhiteSpace(detectedIP))
+            {
+                Compatibility = RouterCompatibility.Offline;
+                Overview = RouterOverview.Empty;
+                StopPolling();
+                return;
+            }
+
+            var detectedMAC = RouterFingerprintService.LookupGatewayMAC(detectedIP);
+            if (detectedIP != RouterHost ||
+                (detectedMAC is not null && _currentGatewayMac is not null && !detectedMAC.Equals(_currentGatewayMac, StringComparison.OrdinalIgnoreCase)))
+            {
+                SyncDetectedGateway();
+                return;
+            }
+
+            // Silently tolerate 1-2 dropped packets; show a soft reconnecting message on 3+.
+            if (_consecutiveFailureCount >= 3)
+            {
+                Overview = RouterOverview.Empty;
+                ConnectionError = $"Cannot reach router at {RouterHost}. Retrying…";
+            }
+            return;
+        }
+
+        // Unverified gateway: require 2 consecutive failures before fingerprinting so a single
+        // startup hiccup never causes a false "Unsupported Router" screen.
+        if (_consecutiveFailureCount < 2) return;
+
+        var ip = GatewayDiscoveryService.DetectDefaultGateway();
+        var fingerprinted = await RouterFingerprintService.DetectAsync(ip);
+        Compatibility = fingerprinted;
+        if (fingerprinted.Kind != RouterCompatibilityKind.SupportedTenda)
+        {
+            Overview = RouterOverview.Empty;
+            StopPolling();
+        }
+        ConnectionError = $"Cannot reach your router at {RouterHost}";
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e)
+    {
+        if (_disposed) return;
+        _dispatcher.TryEnqueue(SyncDetectedGateway);
+    }
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (_disposed) return;
+        _dispatcher.TryEnqueue(SyncDetectedGateway);
+    }
+
+    private void SyncDetectedGateway()
+    {
+        if (_disposed) return;
+
+        var detected = GatewayDiscoveryService.DetectDefaultGateway();
+        if (string.IsNullOrWhiteSpace(detected))
+        {
+            if (Compatibility.Kind != RouterCompatibilityKind.Offline)
+            {
+                Compatibility = RouterCompatibility.Offline;
+                _currentGatewayMac = null;
+                _isCurrentGatewayVerifiedSupported = false;
+                _consecutiveFailureCount = 0;
+                Overview = RouterOverview.Empty;
+                _liveByMac.Clear();
+                _staticIPByMac.Clear();
+                _speedHistory.Clear();
+                ConnectionError = null;
+                StopPolling();
+                DevicesUpdated?.Invoke(this, EventArgs.Empty);
+                StaticIPsUpdated?.Invoke(this, EventArgs.Empty);
+                SpeedHistoryUpdated?.Invoke(this, EventArgs.Empty);
+            }
+            return;
+        }
+
+        var detectedMac = RouterFingerprintService.LookupGatewayMAC(detected);
+        if (_currentGatewayMac is null && detectedMac is not null)
+        {
+            _currentGatewayMac = detectedMac;
+        }
+
+        var hostChanged = !detected.Equals(RouterHost, StringComparison.OrdinalIgnoreCase);
+        var macChanged = detectedMac is not null && _currentGatewayMac is not null &&
+            !detectedMac.Equals(_currentGatewayMac, StringComparison.OrdinalIgnoreCase);
+        var recoveredFromOffline = Compatibility.Kind == RouterCompatibilityKind.Offline;
+
+        if (!hostChanged && !macChanged && !recoveredFromOffline) return;
+
+        RouterHost = detected;
+        _currentGatewayMac = detectedMac;
+        _hasCompletedInitialPoll = false;
+        _hasVerifiedLoginPasswordState = false;
+        _hasSeededInitialData = false;
+        _lastAutoRestoreAttempt.Clear();
+        _liveByMac.Clear();
+        _staticIPByMac.Clear();
+        _speedHistory.Clear();
+        Overview = RouterOverview.Empty;
+        ConnectionError = null;
+        RequiresAdminPassword = false;
+
+        _adminPassword = CredentialStore.LoadPassword(detected);
+        _adapter.Configure(detected, _adminPassword);
+
+        ApplyCachedCompatibility(detected, detectedMac);
+
+        DevicesUpdated?.Invoke(this, EventArgs.Empty);
+        StaticIPsUpdated?.Invoke(this, EventArgs.Empty);
+        SpeedHistoryUpdated?.Invoke(this, EventArgs.Empty);
+
+        if (Compatibility.Kind == RouterCompatibilityKind.SupportedTenda)
+        {
+            StartPolling();
+        }
+        else
+        {
+            StopPolling();
+        }
+    }
+
+    private void ApplyCachedCompatibility(string host, string? gatewayMac)
+    {
+        _consecutiveFailureCount = 0;
+        if (string.IsNullOrEmpty(gatewayMac))
+        {
+            _isCurrentGatewayVerifiedSupported = false;
+            Compatibility = RouterCompatibility.SupportedTenda;
+            return;
+        }
+
+        var cached = RouterCompatibilityCache.Load(gatewayMac);
+        if (cached is null)
+        {
+            _isCurrentGatewayVerifiedSupported = false;
+            Compatibility = RouterCompatibility.SupportedTenda;
+            return;
+        }
+
+        if (cached.Kind == RouterCompatibilityKind.SupportedTenda)
+        {
+            _isCurrentGatewayVerifiedSupported = true;
+            Compatibility = RouterCompatibility.SupportedTenda;
+        }
+        else
+        {
+            _isCurrentGatewayVerifiedSupported = false;
+            Compatibility = RouterCompatibilityCache.ToCompatibility(cached, host);
+            _ = QuietRecheckUnsupportedAsync(host, gatewayMac);
+        }
+    }
+
+    private async Task QuietRecheckUnsupportedAsync(string host, string mac)
+    {
+        try
+        {
+            var snapshot = await _adapter.FetchStatusAsync();
+            if (_disposed || !RouterHost.Equals(host, StringComparison.OrdinalIgnoreCase)) return;
+
+            RouterCompatibilityCache.Save(RouterCompatibility.SupportedTenda, mac);
+            _currentGatewayMac = mac;
+            _isCurrentGatewayVerifiedSupported = true;
+            _consecutiveFailureCount = 0;
+            Compatibility = RouterCompatibility.SupportedTenda;
+            ConnectionError = null;
+            ApplyStatusSnapshot(snapshot);
+            StartPolling();
+        }
+        catch
+        {
+            // Still unsupported; remain quiet.
         }
     }
 
@@ -365,6 +754,11 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     private void ReconcileQosSnapshot(RouterQosSnapshot snapshot)
     {
+        // Mirror macOS baseline rule: on a brand-new install with no saved devices yet,
+        // silently record already-connected devices without flooding notifications.
+        var shouldNotifyNewDevices = _hasCompletedInitialPoll || _knownByMac.Count > 0;
+        var newlyDiscoveredUntrusted = new List<KnownDevice>();
+
         var dirty = false;
         var nextLive = new Dictionary<string, LiveDevice>(StringComparer.OrdinalIgnoreCase);
         var activeIPs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -405,6 +799,11 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
                 };
                 _knownByMac[live.MacAddress] = known;
                 dirty = true;
+
+                if (shouldNotifyNewDevices && !known.IsTrusted)
+                {
+                    newlyDiscoveredUntrusted.Add(known);
+                }
             }
             else
             {
@@ -412,6 +811,12 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
                 if (known.LastRouterHostname != live.RouterHostname) { known.LastRouterHostname = live.RouterHostname; dirty = true; }
                 if (known.IsBlocked) { known.IsBlocked = false; dirty = true; }
                 known.LastSeenAt = snapshot.FetchedAt;
+
+                // Auto-restore saved alias and speed limits if Tenda forgets them
+                if (!live.IsBlocked)
+                {
+                    CheckAndAutoRestore(known, live);
+                }
             }
         }
 
@@ -474,33 +879,120 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             _liveByMac[kv.Key] = kv.Value;
         }
 
+        _hasCompletedInitialPoll = true;
+
         if (dirty)
         {
             DeviceStore.Save(_knownByMac.Values);
         }
+
+        foreach (var device in newlyDiscoveredUntrusted)
+        {
+            UnknownDeviceDetected?.Invoke(this, device);
+        }
     }
 
-    private void RestartPolling()
+    /// <summary>
+    /// Automatically re-applies saved custom alias and speed limits when Tenda forgets them
+    /// (e.g. after a router reboot or DHCP lease churn), rate-limited to 30s per MAC.
+    /// </summary>
+    private void CheckAndAutoRestore(KnownDevice known, LiveDevice live)
     {
-        StopPolling();
+        var mac = known.MacAddress;
+        if (_pendingLimitOverrides.ContainsKey(mac)) return;
+        if (_lastAutoRestoreAttempt.TryGetValue(mac, out var lastAttempt) &&
+            (DateTimeOffset.UtcNow - lastAttempt).TotalSeconds < 30)
+        {
+            return;
+        }
+
+        var savedName = known.CustomName?.Trim() ?? string.Empty;
+        var currentRemark = live.RouterRemark?.Trim() ?? string.Empty;
+        var needsNameRestore = !string.IsNullOrEmpty(savedName) && !string.Equals(currentRemark, savedName, StringComparison.Ordinal);
+
+        var needsLimitRestore =
+            (known.SavedDownloadLimitKBps > 0 && live.DownloadLimitKBps != known.SavedDownloadLimitKBps) ||
+            (known.SavedUploadLimitKBps > 0 && live.UploadLimitKBps != known.SavedUploadLimitKBps);
+
+        if (!needsNameRestore && !needsLimitRestore) return;
+
+        _lastAutoRestoreAttempt[mac] = DateTimeOffset.UtcNow;
+        var update = new DevicePolicyUpdate(
+            MacAddress: mac,
+            CustomName: savedName,
+            DownloadLimitKBps: known.SavedDownloadLimitKBps,
+            UploadLimitKBps: known.SavedUploadLimitKBps,
+            IsBlocked: known.IsBlocked);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _adapter.ApplyDevicePolicyAsync(update);
+            }
+            catch
+            {
+                // Silent retry after next 30s cooldown window; local saved values stay intact.
+            }
+        });
+    }
+
+    /// <summary>
+    /// Live Refresh for /goform/getStatus: runs whenever the window is open (not minimized).
+    /// Pauses automatically when minimized or closed, and resumes immediately on restore.
+    /// </summary>
+    private void StartStatusPolling()
+    {
+        _statusPollingCts?.Cancel();
+        _statusPollingCts?.Dispose();
+        _statusPollingCts = null;
+
+        if (!_isWindowOpen || Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
+
         var cts = new CancellationTokenSource();
-        _pollingCts = cts;
-        _ = RunPollingLoopAsync(cts.Token);
+        _statusPollingCts = cts;
+        _ = RunStatusPollingLoopAsync(cts.Token);
     }
 
-    private async Task RunPollingLoopAsync(CancellationToken ct)
+    private async Task RunStatusPollingLoopAsync(CancellationToken ct)
     {
-        // Initial QoS + Static IP seed so Devices, Saved Devices, and Static IP pins have instant data
-        _ = RefreshQosAsync();
-        _ = RefreshStaticIPsAsync();
-
-        while (!ct.IsCancellationRequested)
+        while (!ct.IsCancellationRequested && _isWindowOpen && Compatibility.Kind == RouterCompatibilityKind.SupportedTenda)
         {
             await RefreshNowAsync();
-            if (_pollQosLive)
+
+            try
             {
-                await RefreshQosAsync();
+                await Task.Delay(TimeSpan.FromSeconds(PollingIntervalSeconds), ct);
             }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Independent polling loop for /goform/getQos:
+    /// Live Refresh rate (1-5s) ONLY when the window is open (not minimized) AND on Devices / Saved Devices.
+    /// </summary>
+    private void StartQosPolling()
+    {
+        _qosPollingCts?.Cancel();
+        _qosPollingCts?.Dispose();
+        _qosPollingCts = null;
+
+        if (!_isWindowOpen || !_pollQosLive || Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
+
+        var cts = new CancellationTokenSource();
+        _qosPollingCts = cts;
+        _ = RunQosPollingLoopAsync(cts.Token);
+    }
+
+    private async Task RunQosPollingLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _isWindowOpen && _pollQosLive && Compatibility.Kind == RouterCompatibilityKind.SupportedTenda)
+        {
+            await RefreshQosAsync();
 
             try
             {
@@ -534,6 +1026,10 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         StopPolling();
         _adapter.Dispose();
     }

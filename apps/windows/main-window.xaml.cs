@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using INetwork.Services;
 using INetwork.Views;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -42,9 +43,46 @@ public sealed partial class MainWindow : Window
 
         NavView.SelectedItem = NavView.MenuItems[0];
         ContentFrame.Navigate(typeof(StatusPage), _store);
+        UpdateCompatibilityOverlay();
 
-        Closed += (_, _) => _store.Dispose();
+        AppWindow.Changed += AppWindow_Changed;
+        Closed += (_, _) =>
+        {
+            AppWindow.Changed -= AppWindow_Changed;
+            _store.Dispose();
+        };
         _store.StartPolling();
+    }
+
+    public void BringToFront()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (AppWindow.Presenter is OverlappedPresenter presenter &&
+                presenter.State == OverlappedPresenterState.Minimized)
+            {
+                presenter.Restore();
+            }
+
+            Activate();
+            if (WindowHandle != IntPtr.Zero)
+            {
+                SetForegroundWindow(WindowHandle);
+            }
+        });
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (!args.DidPresenterChange && !args.DidVisibilityChange && !args.DidSizeChange) return;
+
+        var isMinimized = sender.Presenter is OverlappedPresenter presenter
+            && presenter.State == OverlappedPresenterState.Minimized;
+        var isVisible = sender.IsVisible && !isMinimized;
+        _store.SetWindowOpen(isVisible);
     }
 
     private void ConfigureInitialWindowSize()
@@ -135,6 +173,8 @@ public sealed partial class MainWindow : Window
             NavView.SelectedItem = StatusNavItem;
             _store.SetActiveRoute("status");
         }
+
+        UpdateCompatibilityOverlay();
     }
 
     private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
@@ -187,6 +227,87 @@ public sealed partial class MainWindow : Window
         {
             _ = ShowAdminPasswordDialogAsync();
         }
+        else if (e.PropertyName is nameof(NetworkStore.Compatibility) or nameof(NetworkStore.IsCheckingCompatibility))
+        {
+            UpdateCompatibilityOverlay();
+        }
+    }
+
+    private void UpdateCompatibilityOverlay()
+    {
+        var isSettings = ContentFrame.CurrentSourcePageType == typeof(SettingsPage);
+        var compat = _store.Compatibility;
+        var showOverlay = !isSettings && compat.Kind != RouterCompatibilityKind.SupportedTenda;
+
+        UnsupportedRouterOverlay.Visibility = showOverlay ? Visibility.Visible : Visibility.Collapsed;
+        ContentFrame.Visibility = showOverlay ? Visibility.Collapsed : Visibility.Visible;
+
+        if (!showOverlay) return;
+
+        UnsupportedIcon.Glyph = compat.Kind switch
+        {
+            RouterCompatibilityKind.MobileHotspot => "\uE704",
+            RouterCompatibilityKind.Offline => "\uF384",
+            _ => "\uE701"
+        };
+
+        UnsupportedTitleText.Text = compat.Kind switch
+        {
+            RouterCompatibilityKind.MobileHotspot => "Mobile Hotspot Detected",
+            RouterCompatibilityKind.Offline => "No Network Connection",
+            RouterCompatibilityKind.UnsupportedRouter => compat.IsTendaModel
+                ? "Unsupported Tenda Model"
+                : "Unsupported Router",
+            _ => "Connected"
+        };
+
+        UnsupportedDetailText.Text = compat.Kind switch
+        {
+            RouterCompatibilityKind.MobileHotspot =>
+                $"You're connected via a mobile hotspot ({compat.GatewayIP}). Router controls and bandwidth management aren't available on cellular hotspots.",
+            RouterCompatibilityKind.Offline =>
+                "Connect your PC to your Tenda Wi-Fi network to view live speeds and manage devices.",
+            RouterCompatibilityKind.UnsupportedRouter => FormatUnsupportedRouterDetail(compat),
+            _ => string.Empty
+        };
+
+        var busy = _store.IsCheckingCompatibility;
+        UnsupportedRetryButton.IsEnabled = !busy;
+        UnsupportedRetrySpinner.IsActive = busy;
+        UnsupportedRetrySpinner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string FormatUnsupportedRouterDetail(RouterCompatibility compat)
+    {
+        string routerDesc;
+        if (!string.IsNullOrEmpty(compat.Brand) && !string.IsNullOrEmpty(compat.Model))
+        {
+            routerDesc = $"a {compat.Brand} ({compat.Model}) router";
+        }
+        else if (!string.IsNullOrEmpty(compat.Brand))
+        {
+            routerDesc = $"a {compat.Brand} router";
+        }
+        else if (!string.IsNullOrEmpty(compat.Model))
+        {
+            routerDesc = $"a {compat.Model} router";
+        }
+        else
+        {
+            routerDesc = "an unrecognized router";
+        }
+
+        if (compat.IsTendaModel)
+        {
+            return $"You're connected to {routerDesc} at {compat.GatewayIP}, which doesn't expose Tenda's local web management API. iNetwork supports Tenda F3, N-series, and AC-series routers.";
+        }
+
+        return $"You're connected to {routerDesc} at {compat.GatewayIP}. iNetwork currently supports Tenda F3, N-series, and AC-series routers.";
+    }
+
+    private async void UnsupportedRetryButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _store.RecheckCompatibilityAsync();
     }
 
     private async Task ShowAdminPasswordDialogAsync()

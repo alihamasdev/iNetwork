@@ -5,6 +5,8 @@ namespace INetwork.Services;
 
 public static class DeviceStore
 {
+    private const string StoreMutexName = @"Local\iNetwork.StoreLock";
+
     private static readonly string DevicesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "iNetwork",
@@ -17,45 +19,82 @@ public static class DeviceStore
 
     public static List<KnownDevice> Load()
     {
-        try
+        return WithStoreLock(() =>
         {
-            if (File.Exists(DevicesPath))
+            try
             {
-                var json = File.ReadAllText(DevicesPath);
-                var list = JsonSerializer.Deserialize<List<KnownDevice>>(json, JsonOptions);
-                if (list is not null)
+                if (File.Exists(DevicesPath))
                 {
-                    foreach (var d in list)
+                    var json = File.ReadAllText(DevicesPath);
+                    var list = JsonSerializer.Deserialize<List<KnownDevice>>(json, JsonOptions);
+                    if (list is not null)
                     {
-                        d.MacAddress = NetworkFormatting.NormalizeMAC(d.MacAddress);
+                        foreach (var d in list)
+                        {
+                            d.MacAddress = NetworkFormatting.NormalizeMAC(d.MacAddress);
+                        }
+                        return list;
                     }
-                    return list;
                 }
             }
-        }
-        catch
-        {
-            // Return empty list if file is missing or corrupt.
-        }
+            catch
+            {
+                // Return empty list if file is missing or corrupt.
+            }
 
-        return [];
+            return [];
+        });
     }
 
     public static void Save(IEnumerable<KnownDevice> devices)
     {
+        var snapshot = devices.ToList();
+        WithStoreLock(() =>
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(DevicesPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                var json = JsonSerializer.Serialize(snapshot, JsonOptions);
+                var tmpPath = $"{DevicesPath}.{Environment.ProcessId}.tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, DevicesPath, overwrite: true);
+            }
+            catch
+            {
+                // Ignore write errors gracefully.
+            }
+            return true;
+        });
+    }
+
+    internal static T WithStoreLock<T>(Func<T> action)
+    {
+        using var mutex = new Mutex(false, StoreMutexName);
+        var acquired = false;
         try
         {
-            var dir = Path.GetDirectoryName(DevicesPath);
-            if (!string.IsNullOrEmpty(dir))
+            try
             {
-                Directory.CreateDirectory(dir);
+                acquired = mutex.WaitOne(TimeSpan.FromSeconds(2));
             }
-            var json = JsonSerializer.Serialize(devices, JsonOptions);
-            File.WriteAllText(DevicesPath, json);
+            catch (AbandonedMutexException)
+            {
+                acquired = true;
+            }
+
+            return action();
         }
-        catch
+        finally
         {
-            // Ignore write errors gracefully.
+            if (acquired)
+            {
+                try { mutex.ReleaseMutex(); } catch { }
+            }
         }
     }
 }
