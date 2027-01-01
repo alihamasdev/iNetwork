@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
+using INetwork.Models;
 
 namespace INetwork.Services;
 
@@ -12,7 +13,7 @@ namespace INetwork.Services;
 /// </summary>
 public static class BackgroundMonitorService
 {
-    public const string TaskName = "iNetwork Background Monitor";
+    public const string TaskName = AppConfig.BackgroundTaskName;
 
     public static void SyncInBackground(bool enabled)
     {

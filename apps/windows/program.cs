@@ -7,8 +7,8 @@ namespace INetwork;
 
 public static class Program
 {
-    public const string GuiInstanceMutexName = @"Local\iNetwork.GuiInstance";
-    private const string ActivateEventName = @"Local\iNetwork.ActivateEvent";
+    public const string GuiInstanceMutexName = AppConfig.GuiInstanceMutexName;
+    private const string ActivateEventName = AppConfig.ActivateEventName;
 
     public static bool IsGuiRunning()
     {

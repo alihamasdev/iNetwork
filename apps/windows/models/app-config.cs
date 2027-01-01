@@ -11,6 +11,21 @@ public enum SpeedUnit
 
 public static class AppConfig
 {
+#if DEBUG
+    public const string AppDisplayName = "iNetwork Dev";
+    public const string IconFileName = "dev-icon.ico";
+    public const string GuiInstanceMutexName = @"Local\iNetworkDev.GuiInstance";
+    public const string ActivateEventName = @"Local\iNetworkDev.ActivateEvent";
+    public const string StartupValueName = "iNetwork Dev";
+    public const string BackgroundTaskName = "iNetwork Dev Background Monitor";
+#else
+    public const string AppDisplayName = "iNetwork";
+    public const string IconFileName = "app-icon.ico";
+    public const string GuiInstanceMutexName = @"Local\iNetwork.GuiInstance";
+    public const string ActivateEventName = @"Local\iNetwork.ActivateEvent";
+    public const string StartupValueName = "iNetwork";
+    public const string BackgroundTaskName = "iNetwork Background Monitor";
+#endif
     public const string DefaultRouterHost = "192.168.0.1";
     public const int TendaUnlimitedKBps = 38_528;
     public static readonly int[] SpeedLimitPresetsKBps = [64, 128, 256, 512, 1024];

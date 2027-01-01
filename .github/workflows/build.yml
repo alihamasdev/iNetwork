@@ -127,7 +127,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: inetwork-macos-dmg
-          path: apps/macos/build/iNetwork-*.dmg
+          path: apps/macos/build/iNetwork-arm64.dmg
           if-no-files-found: error
 
   # Stage 2b: Build Windows 11 x64 Smart Installer (.exe)
@@ -155,7 +155,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: inetwork-windows-installer
-          path: apps/windows/dist/iNetwork-Setup-*.exe
+          path: apps/windows/dist/iNetwork-x64.exe
           if-no-files-found: error
 
   # Stage 3: Publish GitHub Release (ONLY on v* git tag pushes, never on manual Run workflow)

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using INetwork.Models;
 using INetwork.Services;
 using INetwork.Views;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -31,8 +32,10 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        Title = AppConfig.AppDisplayName;
+        AppTitleText.Text = AppConfig.AppDisplayName;
 
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "assets", "app-icon.ico");
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "assets", AppConfig.IconFileName);
         if (File.Exists(iconPath))
         {
             AppWindow.SetIcon(iconPath);

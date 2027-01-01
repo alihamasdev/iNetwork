@@ -37,7 +37,7 @@ iNetwork separates lightweight status polling from heavier device/QoS polling to
 
 ## 4. Open at Login (`SMAppService.mainApp`)
 
-- Managed by `LaunchAtLoginService` in [background-monitor-service.swift](../sources/inetwork/services/background-monitor-service.swift).
+- Managed by `LaunchAtLoginService` in [background-monitor-service.swift](../apps/macos/sources/inetwork/services/background-monitor-service.swift).
 - Registered once on first launch (`hasInitializedLaunchAtLogin` in `UserDefaults`) so new installs default to ON and trigger macOS's standard Login Item notification, while respecting the user's choice if they later turn it OFF in iNetwork Settings or macOS System Settings.
 - Controls launching the visible GUI window on Mac startup/restart; turning it OFF does **not** disable background New Device Alerts.
 
@@ -53,5 +53,6 @@ iNetwork separates lightweight status polling from heavier device/QoS polling to
     2. Checks `LastBackgroundCheckUnixSeconds` against the user's configured **Background Check Interval** (`60s`–`210s`, default `60s`); exits without making any network request if the interval hasn't elapsed.
     3. Detects the active gateway, skips cached unsupported/hotspot gateways, loads any saved password from Windows Credential Manager (`CredentialStore`), calls `FetchQosAsync()`, compares against `devices.json` (guarded by `Local\iNetwork.StoreLock` + atomic writes), delivers native Windows 11 Toast notifications (`AppNotificationManager`) for new untrusted devices, and exits.
 - **Open at Login (`LaunchAtLoginService`):**
-  - Managed via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`iNetwork`) and two-way synced with `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` (**Windows Settings → Apps → Startup** and **Task Manager → Startup apps**).
+  - Managed via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`iNetwork`, or `iNetwork Dev` in Debug builds) and two-way synced with `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` (**Windows Settings → Apps → Startup** and **Task Manager → Startup apps**).
   - Registered once on first launch (`HasInitializedLaunchAtLogin` in `settings.json`); turning it OFF does **not** disable background New Device Alerts.
+- **Dev Build Isolation:** Windows `Debug` builds use separate runtime names (`Local\iNetworkDev.GuiInstance`, `iNetwork Dev`, and `iNetwork Dev Background Monitor`) so dev builds can run side-by-side with an installed release build without colliding.

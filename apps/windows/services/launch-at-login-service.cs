@@ -1,3 +1,4 @@
+using INetwork.Models;
 using Microsoft.Win32;
 
 namespace INetwork.Services;
@@ -11,7 +12,7 @@ public static class LaunchAtLoginService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupApprovedKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    private const string ValueName = "iNetwork";
+    private const string ValueName = AppConfig.StartupValueName;
 
     // Standard 12-byte StartupApproved payload Windows uses for an enabled startup item (0x02 + 11 zero bytes).
     private static readonly byte[] EnabledApprovedBytes = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
