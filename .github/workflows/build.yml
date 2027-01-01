@@ -180,6 +180,7 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
           IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
@@ -187,6 +188,7 @@ jobs:
           ARGS=(
             "$TAG"
             release-assets/*
+            --repo "$GITHUB_REPOSITORY"
             --title "iNetwork ${VERSION}"
             --generate-notes
           )
