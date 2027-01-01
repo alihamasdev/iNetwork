@@ -35,7 +35,7 @@
 
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-                        <!-- Show Static IP Pin (UI-only for now) -->
+                        <!-- Show Static IP Pin (live) -->
                         <Grid Padding="20,16" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -47,7 +47,7 @@
                                 <TextBlock Text="Show Static IP Pin" FontSize="14" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="Display a pin icon next to reserved IP addresses in Devices and Saved Devices." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="ShowStaticIPPinToggle" Grid.Column="2" MinWidth="0" IsOn="True" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="ShowStaticIPPinToggle" Grid.Column="2" MinWidth="0" IsOn="True" VerticalAlignment="Center" Toggled="ShowStaticIPPinToggle_Toggled" />
                         </Grid>
 
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />

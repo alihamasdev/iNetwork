@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="INetwork.Views.InternetPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+
+    <ScrollViewer Padding="24,4,24,36" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
+        <Grid HorizontalAlignment="Stretch">
+            <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="12">
+                <TextBlock Text="Internet" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8" />
+
+                <InfoBar x:Name="StatusBanner" IsOpen="False" IsClosable="True" />
+
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource GroupedCardCornerRadius}">
+                    <StackPanel>
+                        <!-- Connection Type (all 6 Tenda profiles) -->
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="Connection Type" FontSize="14" VerticalAlignment="Center" />
+                            <ComboBox x:Name="WanTypeCombo" Grid.Column="1" Width="240" VerticalAlignment="Center" SelectionChanged="WanTypeCombo_SelectionChanged">
+                                <ComboBoxItem Content="PPPoE" Tag="pppoe" />
+                                <ComboBoxItem Content="PPPoE Russia" Tag="pppoe2" />
+                                <ComboBoxItem Content="Static IP" Tag="static" />
+                                <ComboBoxItem Content="Dynamic IP" Tag="dhcp" />
+                                <ComboBoxItem Content="PPTP/PPTP Russia" Tag="pptp" />
+                                <ComboBoxItem Content="L2TP/L2TP Russia" Tag="l2tp" />
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- PPTP / L2TP Server Address -->
+                        <StackPanel x:Name="ServerAddrSection" Visibility="Collapsed">
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ServerAddrLabel" Text="PPTP Server Address" FontSize="14" VerticalAlignment="Center" />
+                                <TextBox x:Name="ServerAddrBox" Grid.Column="1" Width="240" PlaceholderText="Server Addr from ISP" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- User Name & Password (PPPoE, PPPoE Russia, PPTP, L2TP) -->
+                        <StackPanel x:Name="CredentialsSection" Visibility="Collapsed">
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="User Name" FontSize="14" VerticalAlignment="Center" />
+                                <TextBox x:Name="UserNameBox" Grid.Column="1" Width="240" PlaceholderText="User Name from ISP" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="Password" FontSize="14" VerticalAlignment="Center" />
+                                <PasswordBox x:Name="PasswordBox" Grid.Column="1" Width="240" PlaceholderText="Password from ISP" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- MTU (always visible, range updates per connection type) -->
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="MTU" FontSize="14" />
+                                <TextBlock x:Name="MtuRangeText" Text="Range: 576–1500" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <TextBox x:Name="MtuBox" Grid.Column="1" Width="240" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <!-- Server Name & Service Name (Optional, PPPoE & PPPoE Russia) -->
+                        <StackPanel x:Name="PppoeOptionalSection" Visibility="Collapsed">
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="Server Name" FontSize="14" />
+                                    <TextBlock Text="Optional" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <TextBox x:Name="ServerNameBox" Grid.Column="1" Width="240" PlaceholderText="Server Name from ISP" VerticalAlignment="Center" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="Service Name" FontSize="14" />
+                                    <TextBlock Text="Optional" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <TextBox x:Name="ServiceNameBox" Grid.Column="1" Width="240" PlaceholderText="Service Name from ISP" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Address Type (PPPoE Russia, PPTP, L2TP) -->
+                        <StackPanel x:Name="AddressTypeSection" Visibility="Collapsed">
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="Address Type" FontSize="14" VerticalAlignment="Center" />
+                                <ComboBox x:Name="AddressTypeCombo" Grid.Column="1" Width="240" VerticalAlignment="Center" SelectionChanged="AddressTypeCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Dynamic IP" Tag="auto" />
+                                    <ComboBoxItem Content="Static IP" Tag="manual" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Static / Manual IP Fields -->
+                        <StackPanel x:Name="StaticFieldsSection" Visibility="Collapsed">
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="IP Address" FontSize="14" VerticalAlignment="Center" /><TextBox x:Name="StaticIpBox" Grid.Column="1" Width="240" PlaceholderText="e.g. 203.0.113.10" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="Subnet Mask" FontSize="14" VerticalAlignment="Center" /><TextBox x:Name="StaticMaskBox" Grid.Column="1" Width="240" PlaceholderText="e.g. 255.255.255.0" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="Default Gateway" FontSize="14" VerticalAlignment="Center" /><TextBox x:Name="StaticGwBox" Grid.Column="1" Width="240" PlaceholderText="e.g. 203.0.113.1" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="Preferred DNS" FontSize="14" VerticalAlignment="Center" /><TextBox x:Name="StaticDns1Box" Grid.Column="1" Width="240" PlaceholderText="e.g. 8.8.8.8" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="Alternate DNS" FontSize="14" />
+                                    <TextBlock Text="Optional" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <TextBox x:Name="StaticDns2Box" Grid.Column="1" Width="240" PlaceholderText="e.g. 8.8.4.4" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Connection Status (dedicated row, only shown for active WAN type) -->
+                        <StackPanel x:Name="ConnectionStatusSection" Visibility="Collapsed">
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="20,16" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="Connection Status" FontSize="14" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Spacing="6" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="ConnectionStatusValueText" FontSize="13" TextAlignment="Right" TextWrapping="Wrap" MaxWidth="360" />
+                                    <Button x:Name="CloneMacButton" Content="Clone MAC address" Visibility="Collapsed" HorizontalAlignment="Right" Click="CloneMacButton_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- Footer Buttons -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Padding="20,14">
+                            <Button Content="Cancel" Click="Cancel_Click" />
+                            <Button x:Name="SaveButton" Content="Save" Style="{StaticResource AccentButtonStyle}" Click="Save_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

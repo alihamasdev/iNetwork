@@ -25,6 +25,11 @@ public sealed partial class SavedDevicesPage : Page
     private readonly Dictionary<string, (Ellipse Dot, TextBlock IpText, TextBlock NameText)> _rowHandles = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _lastOrder = [];
     private SpeedUnit _lastRenderedUnit = SpeedUnit.Mixed;
+    private bool _lastShowPin = true;
+
+    private static readonly SolidColorBrush PinActiveBrush = new(Color.FromArgb(255, 140, 158, 255));
+    private static readonly SolidColorBrush PinPendingBrush = new(Color.FromArgb(255, 255, 149, 0));
+    private static readonly SolidColorBrush PinOfflineBrush = new(Color.FromArgb(255, 130, 130, 130));
 
     private static readonly SolidColorBrush OnlineDotBrush = new(Color.FromArgb(255, 46, 204, 113));
     private static readonly SolidColorBrush BlockedDotBrush = new(Color.FromArgb(255, 255, 95, 87));
@@ -188,7 +193,7 @@ public sealed partial class SavedDevicesPage : Page
         TablePanel.Visibility = Visibility.Visible;
 
         var currentOrder = devices.Select(d => d.MacAddress).ToList();
-        var structureChanged = forceRebuild || _lastRenderedUnit != _store.SpeedUnit || !currentOrder.SequenceEqual(_lastOrder);
+        var structureChanged = forceRebuild || _lastRenderedUnit != _store.SpeedUnit || _lastShowPin != _store.ShowStaticIPPin || !currentOrder.SequenceEqual(_lastOrder);
 
         if (!structureChanged)
         {
@@ -222,6 +227,7 @@ public sealed partial class SavedDevicesPage : Page
         }
         _lastOrder = currentOrder;
         _lastRenderedUnit = _store.SpeedUnit;
+        _lastShowPin = _store.ShowStaticIPPin;
     }
 
     private Grid BuildRow(MergedDevice dev)
@@ -305,9 +311,16 @@ public sealed partial class SavedDevicesPage : Page
         Grid.SetColumn(devContent, 0);
         grid.Children.Add(devContent);
 
-        // Col 1: IP Address
-        var ipVal = dev.IsOnline && !string.IsNullOrEmpty(dev.IpAddress) ? dev.IpAddress : "—";
-        var (ipBtn, ipText) = MakeCopyButton(ipVal);
+        // Col 1: IP Address (with optional Static IP pin icon)
+        var hasStatic = _store!.StaticIPByMac.TryGetValue(dev.MacAddress, out var staticRes);
+        var ipVal = dev.IsOnline && !string.IsNullOrEmpty(dev.IpAddress)
+            ? dev.IpAddress
+            : (hasStatic ? staticRes!.IpAddress : "—");
+        var (ipBtn, ipText) = MakeCopyButton(ipVal,
+            showPin: _store.ShowStaticIPPin && hasStatic,
+            pinBrush: !hasStatic ? null : (dev.IsOnline
+                ? (string.Equals(dev.IpAddress, staticRes!.IpAddress, StringComparison.OrdinalIgnoreCase) ? PinActiveBrush : PinPendingBrush)
+                : PinOfflineBrush));
         Grid.SetColumn(ipBtn, 1);
         grid.Children.Add(ipBtn);
 
@@ -393,7 +406,7 @@ public sealed partial class SavedDevicesPage : Page
         return grid;
     }
 
-    private static (Button Btn, TextBlock Label) MakeCopyButton(string text)
+    private static (Button Btn, TextBlock Label) MakeCopyButton(string text, bool showPin = false, Brush? pinBrush = null)
     {
         var label = new TextBlock
         {
@@ -401,9 +414,15 @@ public sealed partial class SavedDevicesPage : Page
             FontSize = 12,
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
         };
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        if (showPin)
+        {
+            content.Children.Add(new FontIcon { Glyph = "\uE718", FontSize = 11, Foreground = pinBrush ?? PinActiveBrush, VerticalAlignment = VerticalAlignment.Center });
+        }
+        content.Children.Add(label);
         var btn = new Button
         {
-            Content = label,
+            Content = content,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             Padding = new Thickness(6, 4, 6, 4),

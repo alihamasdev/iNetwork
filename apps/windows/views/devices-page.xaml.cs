@@ -27,6 +27,10 @@ public sealed partial class DevicesPage : Page
     private List<string> _lastConnectedOrder = [];
     private List<string> _lastBlockedOrder = [];
     private SpeedUnit _lastRenderedUnit = SpeedUnit.Mixed;
+    private bool _lastShowPin = true;
+
+    private static readonly SolidColorBrush PinActiveBrush = new(Color.FromArgb(255, 140, 158, 255));
+    private static readonly SolidColorBrush PinPendingBrush = new(Color.FromArgb(255, 255, 149, 0));
 
     private static readonly SolidColorBrush DownloadBrush = new(Color.FromArgb(255, 46, 204, 113));
     private static readonly SolidColorBrush UploadBrush = new(Color.FromArgb(255, 255, 149, 0));
@@ -191,7 +195,8 @@ public sealed partial class DevicesPage : Page
 
             var currentOrder = connected.Select(d => d.MacAddress).ToList();
             var unitChanged = _lastRenderedUnit != _store.SpeedUnit;
-            var structureChanged = forceRebuild || unitChanged || !currentOrder.SequenceEqual(_lastConnectedOrder);
+            var pinChanged = _lastShowPin != _store.ShowStaticIPPin;
+            var structureChanged = forceRebuild || unitChanged || pinChanged || !currentOrder.SequenceEqual(_lastConnectedOrder);
 
             if (!structureChanged)
             {
@@ -227,6 +232,7 @@ public sealed partial class DevicesPage : Page
                 }
                 _lastConnectedOrder = currentOrder;
                 _lastRenderedUnit = _store.SpeedUnit;
+                _lastShowPin = _store.ShowStaticIPPin;
             }
         }
 
@@ -340,17 +346,32 @@ public sealed partial class DevicesPage : Page
         Grid.SetColumn(devContent, 0);
         grid.Children.Add(devContent);
 
-        // Col 1: IP Address (click to copy)
+        // Col 1: IP Address (click to copy + optional Static IP pin icon)
         var ipText = new TextBlock
         {
             Text = string.IsNullOrEmpty(dev.IpAddress) ? "—" : dev.IpAddress,
             FontSize = 12.5,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center
         };
+        var ipStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        if (_store!.ShowStaticIPPin && _store.StaticIPByMac.TryGetValue(dev.MacAddress, out var staticRes))
+        {
+            var isActiveMatch = string.Equals(dev.IpAddress, staticRes.IpAddress, StringComparison.OrdinalIgnoreCase);
+            var pinIcon = new FontIcon
+            {
+                Glyph = "\uE718",
+                FontSize = 11,
+                Foreground = isActiveMatch ? PinActiveBrush : PinPendingBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTipService.SetToolTip(pinIcon, isActiveMatch ? $"Static IP: {staticRes.IpAddress}" : $"Reserved: {staticRes.IpAddress} (Pending reconnect)");
+            ipStack.Children.Add(pinIcon);
+        }
+        ipStack.Children.Add(ipText);
+
         var ipBtn = new Button
         {
-            Content = ipText,
+            Content = ipStack,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             Padding = new Thickness(6, 4, 6, 4),

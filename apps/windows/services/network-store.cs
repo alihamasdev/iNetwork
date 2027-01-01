@@ -14,6 +14,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private readonly Dictionary<string, KnownDevice> _knownByMac = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, LiveDevice> _liveByMac = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (int Down, int Up)> _pendingLimitOverrides = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StaticIPReservation> _staticIPByMac = new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _pollingCts;
     private string? _adminPassword;
@@ -22,6 +23,11 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? SpeedHistoryUpdated;
     public event EventHandler? DevicesUpdated;
+    public event EventHandler? StaticIPsUpdated;
+
+    public TendaRouterAdapter Adapter => _adapter;
+    public DhcpPoolConfig DhcpPool { get; private set; } = DhcpPoolConfig.Default;
+    public IReadOnlyDictionary<string, StaticIPReservation> StaticIPByMac => _staticIPByMac;
 
     public NetworkStore(DispatcherQueue dispatcher)
     {
@@ -97,6 +103,57 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             OnPropertyChanged();
             RestartPolling();
         }
+    }
+
+    public bool ShowStaticIPPin
+    {
+        get => _settings.ShowStaticIPPin;
+        set
+        {
+            if (_settings.ShowStaticIPPin == value) return;
+            _settings.ShowStaticIPPin = value;
+            SettingsStore.Save(_settings);
+            OnPropertyChanged();
+            DevicesUpdated?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public async Task RefreshStaticIPsAsync()
+    {
+        try
+        {
+            var (list, pool) = await _adapter.FetchStaticIPsAsync();
+            DhcpPool = pool;
+            _staticIPByMac.Clear();
+            foreach (var r in list)
+            {
+                _staticIPByMac[r.MacAddress] = r;
+            }
+            StaticIPsUpdated?.Invoke(this, EventArgs.Empty);
+            DevicesUpdated?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
+    }
+
+    public async Task AddOrUpdateStaticIPAsync(string macAddress, string ipAddress, string remark)
+    {
+        var mac = NetworkFormatting.NormalizeMAC(macAddress);
+        var next = _staticIPByMac.Values
+            .Where(r => !r.MacAddress.Equals(mac, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        next.Add(new StaticIPReservation(ipAddress, mac, remark));
+        await _adapter.SaveStaticIPsAsync(next);
+        await RefreshStaticIPsAsync();
+    }
+
+    public async Task RemoveStaticIPAsync(string macAddress)
+    {
+        var mac = NetworkFormatting.NormalizeMAC(macAddress);
+        var next = _staticIPByMac.Values
+            .Where(r => !r.MacAddress.Equals(mac, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        await _adapter.SaveStaticIPsAsync(next);
+        await RefreshStaticIPsAsync();
     }
 
     public void SetActiveRoute(string routeTag)
@@ -433,8 +490,9 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     private async Task RunPollingLoopAsync(CancellationToken ct)
     {
-        // Initial QoS seed so Devices & Saved Devices have instant data
+        // Initial QoS + Static IP seed so Devices, Saved Devices, and Static IP pins have instant data
         _ = RefreshQosAsync();
+        _ = RefreshStaticIPsAsync();
 
         while (!ct.IsCancellationRequested)
         {

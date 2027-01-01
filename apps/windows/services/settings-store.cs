@@ -7,6 +7,7 @@ public sealed class AppSettingsData
 {
     public SpeedUnit SpeedUnit { get; set; } = SpeedUnit.Mixed;
     public double PollingIntervalSeconds { get; set; } = AppConfig.DefaultPollingIntervalSeconds;
+    public bool ShowStaticIPPin { get; set; } = true;
 }
 
 public static class SettingsStore

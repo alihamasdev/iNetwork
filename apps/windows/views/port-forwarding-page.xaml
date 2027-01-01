@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="INetwork.Views.PortForwardingPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+
+    <ScrollViewer Padding="24,4,24,36" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
+        <Grid HorizontalAlignment="Stretch">
+            <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="12">
+                <!-- Header Row -->
+                <Grid Margin="0,0,0,8" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Port Forwarding" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
+                    <AutoSuggestBox
+                        x:Name="SearchBox"
+                        Grid.Column="1"
+                        Width="220"
+                        PlaceholderText="Search rules"
+                        QueryIcon="Find"
+                        VerticalAlignment="Center"
+                        TextChanged="SearchBox_TextChanged" />
+                    <Button
+                        x:Name="AddButton"
+                        Grid.Column="2"
+                        Style="{StaticResource AccentButtonStyle}"
+                        VerticalAlignment="Center"
+                        Click="AddButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE710;" FontSize="12" />
+                            <TextBlock Text="Add Port Forwarding" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- Rules Grouped Card -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource GroupedCardCornerRadius}">
+                    <StackPanel>
+                        <StackPanel x:Name="EmptyPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MinHeight="220" Padding="24">
+                            <FontIcon Glyph="&#xE8AB;" FontSize="24" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Margin="0,52,0,0" />
+                            <TextBlock x:Name="EmptyText" Text="No port forwarding rules" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="TablePanel">
+                            <Grid Padding="16,12" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MinWidth="160" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="88" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Internal IP" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="1" Text="Internal Port" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="External Port" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="Protocol" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <StackPanel x:Name="RowsPanel" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="CountFooter" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

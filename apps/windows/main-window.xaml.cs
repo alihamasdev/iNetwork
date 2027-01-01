@@ -14,12 +14,14 @@ namespace INetwork;
 
 public sealed partial class MainWindow : Window
 {
+    public static IntPtr WindowHandle { get; private set; }
     private readonly NetworkStore _store;
     private bool _isShowingPasswordDialog;
 
     public MainWindow()
     {
         InitializeComponent();
+        WindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
         _store = new NetworkStore(DispatcherQueue);
         _store.PropertyChanged += Store_PropertyChanged;
@@ -98,9 +100,39 @@ public sealed partial class MainWindow : Window
             NavView.SelectedItem = DevicesNavItem;
             _store.SetActiveRoute("saved");
         }
+        else if (e.SourcePageType == typeof(StaticIPPage))
+        {
+            NavView.SelectedItem = StaticIPNavItem;
+            _store.SetActiveRoute("staticip");
+        }
+        else if (e.SourcePageType == typeof(PortForwardingPage))
+        {
+            NavView.SelectedItem = PortForwardingNavItem;
+            _store.SetActiveRoute("portfwd");
+        }
+        else if (e.SourcePageType == typeof(RemoteAccessPage))
+        {
+            NavView.SelectedItem = RemoteAccessNavItem;
+            _store.SetActiveRoute("remote");
+        }
+        else if (e.SourcePageType == typeof(WirelessPage))
+        {
+            NavView.SelectedItem = WirelessNavItem;
+            _store.SetActiveRoute("wireless");
+        }
+        else if (e.SourcePageType == typeof(InternetPage))
+        {
+            NavView.SelectedItem = InternetNavItem;
+            _store.SetActiveRoute("internet");
+        }
+        else if (e.SourcePageType == typeof(AdministrationPage))
+        {
+            NavView.SelectedItem = AdministrationNavItem;
+            _store.SetActiveRoute("admin");
+        }
         else if (e.SourcePageType == typeof(StatusPage))
         {
-            NavView.SelectedItem = NavView.MenuItems[0];
+            NavView.SelectedItem = StatusNavItem;
             _store.SetActiveRoute("status");
         }
     }
@@ -123,26 +155,23 @@ public sealed partial class MainWindow : Window
     {
         if (args.SelectedItemContainer?.Tag is not string tag) return;
 
-        if (tag == "settings")
+        Type? target = tag switch
         {
-            if (ContentFrame.CurrentSourcePageType != typeof(SettingsPage))
-            {
-                ContentFrame.Navigate(typeof(SettingsPage), _store);
-            }
-        }
-        else if (tag == "devices")
+            "status" => typeof(StatusPage),
+            "devices" => typeof(DevicesPage),
+            "staticip" => typeof(StaticIPPage),
+            "portfwd" => typeof(PortForwardingPage),
+            "remote" => typeof(RemoteAccessPage),
+            "wireless" => typeof(WirelessPage),
+            "internet" => typeof(InternetPage),
+            "admin" => typeof(AdministrationPage),
+            "settings" => typeof(SettingsPage),
+            _ => null
+        };
+
+        if (target is not null && ContentFrame.CurrentSourcePageType != target)
         {
-            if (ContentFrame.CurrentSourcePageType != typeof(DevicesPage))
-            {
-                ContentFrame.Navigate(typeof(DevicesPage), _store);
-            }
-        }
-        else if (tag == "status")
-        {
-            if (ContentFrame.CurrentSourcePageType != typeof(StatusPage))
-            {
-                ContentFrame.Navigate(typeof(StatusPage), _store);
-            }
+            ContentFrame.Navigate(target, _store);
         }
     }
 

@@ -32,7 +32,7 @@
             </NavigationView.Resources>
 
             <NavigationView.MenuItems>
-                <NavigationViewItem Content="Status" Tag="status" Margin="12,4,1,2">
+                <NavigationViewItem x:Name="StatusNavItem" Content="Status" Tag="status" Margin="12,4,1,2">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE774;" />
                     </NavigationViewItem.Icon>
@@ -44,6 +44,42 @@
                     <NavigationViewItem.InfoBadge>
                         <InfoBadge x:Name="DevicesCountBadge" Value="0" Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItemSeparator />
+
+                <NavigationViewItem x:Name="StaticIPNavItem" Content="Static IP" Tag="staticip" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE718;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="PortForwardingNavItem" Content="Port Forwarding" Tag="portfwd" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8AB;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="RemoteAccessNavItem" Content="Remote Access" Tag="remote" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE704;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemSeparator />
+
+                <NavigationViewItem x:Name="WirelessNavItem" Content="Wireless" Tag="wireless" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE701;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="InternetNavItem" Content="Internet" Tag="internet" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE968;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="AdministrationNavItem" Content="Administration" Tag="admin" Margin="12,2,1,2">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE90F;" />
+                    </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 

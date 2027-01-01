@@ -30,6 +30,8 @@ public sealed partial class SettingsPage : Page
         if (_store is null) return;
         _isInitializing = true;
 
+        ShowStaticIPPinToggle.IsOn = _store.ShowStaticIPPin;
+
         SpeedUnitSegmented.SelectedIndex = _store.SpeedUnit switch
         {
             SpeedUnit.Mixed => 0,
@@ -42,6 +44,12 @@ public sealed partial class SettingsPage : Page
         LiveIntervalComboBox.SelectedIndex = intervalIndex;
 
         _isInitializing = false;
+    }
+
+    private void ShowStaticIPPinToggle_Toggled(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (_isInitializing || _store is null) return;
+        _store.ShowStaticIPPin = ShowStaticIPPinToggle.IsOn;
     }
 
     private void SpeedUnitSegmented_SelectionChanged(object sender, SelectionChangedEventArgs e)

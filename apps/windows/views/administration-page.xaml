@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="INetwork.Views.AdministrationPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+
+    <ScrollViewer Padding="24,4,24,36" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
+        <Grid HorizontalAlignment="Stretch">
+            <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="12">
+                <TextBlock Text="Administration" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8" />
+
+                <InfoBar x:Name="StatusBanner" IsOpen="False" IsClosable="True" />
+
+                <!-- Group 1: Maintenance & Device -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource GroupedCardCornerRadius}">
+                    <StackPanel>
+                        <TextBlock Text="System Maintenance" Style="{StaticResource SubtitleTextBlockStyle}" Padding="20,18,20,14" />
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- Firmware Version -->
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="Firmware Version" FontSize="14" />
+                                <TextBlock x:Name="FirmwareVersionText" Text="Loading…" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Upgrade Firmware…" VerticalAlignment="Center" Click="UpgradeFirmware_Click" />
+                        </Grid>
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- Automatic Maintenance -->
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="Automatic Maintenance" FontSize="14" />
+                                <TextBlock Text="Automatically reboot the router during idle hours to keep performance fresh." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="AutoMaintToggle" Grid.Column="1" MinWidth="0" VerticalAlignment="Center" Toggled="AutoMaintToggle_Toggled" />
+                        </Grid>
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- Backup & Restore -->
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="Configuration Backup" FontSize="14" />
+                                <TextBlock Text="Save or restore your router's .cfg configuration file." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button Content="Backup…" Click="Backup_Click" />
+                                <Button Content="Restore…" Click="Restore_Click" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- System Log -->
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="System Log" FontSize="14" />
+                                <TextBlock Text="Export diagnostic logs from your Tenda router." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Export Log…" VerticalAlignment="Center" Click="ExportLog_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Group 2: Router Power & Reset -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource GroupedCardCornerRadius}">
+                    <StackPanel>
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="Reboot Router" FontSize="14" />
+                                <TextBlock Text="Temporarily disconnects all devices for about 30 seconds while the router restarts." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Reboot Router" VerticalAlignment="Center" Click="Reboot_Click" />
+                        </Grid>
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <Grid Padding="20,16" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="Factory Reset" FontSize="14" />
+                                <TextBlock Text="Erase all router settings (Wi-Fi, static IPs, port forwarding) and restore defaults." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Factory Reset" VerticalAlignment="Center" Click="FactoryReset_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

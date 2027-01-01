@@ -183,6 +183,447 @@ public sealed class TendaRouterAdapter : IDisposable
         await PostFormAsync("/goform/setQos", form, ct);
     }
 
+    // ==================== Static IP & DHCP Pool ====================
+
+    public async Task<(List<StaticIPReservation> Reservations, DhcpPoolConfig Pool)> FetchStaticIPsAsync(CancellationToken ct = default)
+    {
+        var json = await GetModulesAsync("/goform/getNAT", "staticIPList,lanCfg", ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var pool = ParseLanCfg(root);
+        var list = new List<StaticIPReservation>();
+        if (root.TryGetProperty("staticIPList", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+            {
+                var ip = GetStr(item, "staticIP").Trim();
+                var mac = NetworkFormatting.NormalizeMAC(GetStr(item, "staticMac"));
+                var remark = GetStr(item, "staticRemark").Trim();
+                if (!string.IsNullOrEmpty(ip) && !string.IsNullOrEmpty(mac))
+                {
+                    list.Add(new StaticIPReservation(ip, mac, remark));
+                }
+            }
+        }
+        return (list, pool);
+    }
+
+    public async Task SaveStaticIPsAsync(IEnumerable<StaticIPReservation> reservations, CancellationToken ct = default)
+    {
+        var rows = reservations.Select(r =>
+            $"{r.IpAddress}\t{NetworkFormatting.NormalizeMAC(r.MacAddress).ToLowerInvariant()}\t{SanitizeField(r.Remark)}\t");
+        await PostFormAsync("/goform/setNAT", new Dictionary<string, string>
+        {
+            ["module1"] = "staticIPList",
+            ["staticList"] = string.Join("\n", rows)
+        }, ct);
+    }
+
+    // ==================== Port Forwarding ====================
+
+    public async Task<(List<PortForwardingRule> Rules, DhcpPoolConfig Pool)> FetchPortForwardingAsync(CancellationToken ct = default)
+    {
+        var json = await GetModulesAsync("/goform/getNAT", "portList,lanCfg", ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var pool = ParseLanCfg(root);
+        var list = new List<PortForwardingRule>();
+        if (root.TryGetProperty("portList", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+            {
+                var ip = GetStr(item, "portListIntranetIP").Trim();
+                var inP = int.TryParse(GetStr(item, "portListIntranetPort").Trim(), out var ipn) ? ipn : 0;
+                var extP = int.TryParse(GetStr(item, "portListExtranetPort").Trim(), out var epn) ? epn : 0;
+                var proto = GetStr(item, "portListProtocol").Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(proto)) proto = "both";
+                if (!string.IsNullOrEmpty(ip) && inP > 0 && extP > 0)
+                {
+                    list.Add(new PortForwardingRule(ip, inP, extP, proto));
+                }
+            }
+        }
+        return (list, pool);
+    }
+
+    public async Task SavePortForwardingAsync(IEnumerable<PortForwardingRule> rules, CancellationToken ct = default)
+    {
+        var rows = rules.Select(r => $"{r.InternalIP};{r.InternalPort};{r.ExternalPort};{r.Protocol}");
+        await PostFormAsync("/goform/setNAT", new Dictionary<string, string>
+        {
+            ["module1"] = "portList",
+            ["portList"] = string.Join("~", rows)
+        }, ct);
+    }
+
+    // ==================== Remote Access ====================
+
+    public async Task<RemoteAccessSettings> FetchRemoteAccessAsync(CancellationToken ct = default)
+    {
+        var sysJson = await GetModulesAsync("/goform/getSysTools", "remoteWeb,lanCfg", ct);
+        using var sysDoc = JsonDocument.Parse(sysJson);
+        var root = sysDoc.RootElement;
+
+        var enabled = false;
+        var accessType = "any";
+        var customIP = string.Empty;
+        var port = 8080;
+        var lanIP = Host;
+        var lanMask = "255.255.255.0";
+
+        if (root.TryGetProperty("remoteWeb", out var rw))
+        {
+            enabled = GetStr(rw, "remoteWebEn").Equals("true", StringComparison.OrdinalIgnoreCase);
+            var rawType = GetStr(rw, "remoteWebType").Trim().ToLowerInvariant();
+            accessType = rawType == "specified" ? "specified" : "any";
+            customIP = GetStr(rw, "remoteWebIP").Trim();
+            if (int.TryParse(GetStr(rw, "remoteWebPort").Trim(), out var parsedPort) && parsedPort > 0)
+            {
+                port = parsedPort;
+            }
+        }
+        if (root.TryGetProperty("lanCfg", out var lan))
+        {
+            var l = GetStr(lan, "lanIP").Trim();
+            if (!string.IsNullOrEmpty(l)) lanIP = l;
+            var m = GetStr(lan, "lanMask").Trim();
+            if (!string.IsNullOrEmpty(m)) lanMask = m;
+        }
+
+        var wanIP = string.Empty;
+        try
+        {
+            var wanJson = await GetModulesAsync("/goform/getWAN", "wanBasicCfg", ct);
+            using var wanDoc = JsonDocument.Parse(wanJson);
+            if (wanDoc.RootElement.TryGetProperty("wanBasicCfg", out var wb))
+            {
+                wanIP = GetStr(wb, "wanIP").Trim();
+            }
+        }
+        catch { }
+
+        return new RemoteAccessSettings(enabled, accessType, customIP, port, wanIP, lanIP, lanMask);
+    }
+
+    public async Task SaveRemoteAccessAsync(RemoteAccessSettings settings, CancellationToken ct = default)
+    {
+        await PostFormAsync("/goform/setSysTools", new Dictionary<string, string>
+        {
+            ["module1"] = "remoteWeb",
+            ["remoteWebEn"] = settings.IsEnabled ? "true" : "false",
+            ["remoteWebType"] = settings.AccessType,
+            ["remoteWebIP"] = settings.AccessType == "specified" ? settings.CustomIP.Trim() : string.Empty,
+            ["remoteWebPort"] = settings.Port.ToString(CultureInfo.InvariantCulture)
+        }, ct);
+    }
+
+    // ==================== Wireless ====================
+
+    public async Task<WifiSettings> FetchWifiSettingsAsync(CancellationToken ct = default)
+    {
+        var json = await GetModulesAsync("/goform/getWifi", "wifiEn,wifiBasicCfg,wifiAdvCfg,wifiPower", ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var isEnabled = !root.TryGetProperty("wifiEn", out var we) || !GetStr(we, "wifiEn").Equals("false", StringComparison.OrdinalIgnoreCase);
+        var ssid = root.TryGetProperty("wifiBasicCfg", out var wb) ? GetStr(wb, "wifiSSID") : string.Empty;
+        var sec = root.TryGetProperty("wifiBasicCfg", out wb) ? GetStr(wb, "wifiSecurityMode") : "wpa2-psk";
+        var pwd = root.TryGetProperty("wifiBasicCfg", out wb) ? GetStr(wb, "wifiPwd") : string.Empty;
+        var hide = root.TryGetProperty("wifiBasicCfg", out wb) && GetStr(wb, "wifiHideSSID").Equals("true", StringComparison.OrdinalIgnoreCase);
+
+        var mode = root.TryGetProperty("wifiAdvCfg", out var wa) ? GetStr(wa, "wifiMode") : "bgn";
+        var ch = root.TryGetProperty("wifiAdvCfg", out wa) ? GetStr(wa, "wifiChannel") : "0";
+        var curCh = root.TryGetProperty("wifiAdvCfg", out wa) ? GetStr(wa, "wifiChannelCurrent") : "—";
+        var bw = root.TryGetProperty("wifiAdvCfg", out wa) ? GetStr(wa, "wifiBandwidth") : "auto";
+        var curBw = root.TryGetProperty("wifiAdvCfg", out wa) ? GetStr(wa, "wifiBandwidthCurrent") : "—";
+
+        var power = root.TryGetProperty("wifiPower", out var wp) ? GetStr(wp, "wifiPower") : "high";
+
+        return new WifiSettings(
+            isEnabled,
+            ssid,
+            string.IsNullOrEmpty(sec) ? "wpa2-psk" : sec.ToLowerInvariant(),
+            pwd,
+            hide,
+            string.IsNullOrEmpty(mode) ? "bgn" : mode,
+            string.IsNullOrEmpty(ch) ? "0" : ch,
+            string.IsNullOrEmpty(curCh) ? "—" : curCh,
+            string.IsNullOrEmpty(bw) ? "auto" : bw,
+            string.IsNullOrEmpty(curBw) ? "—" : curBw,
+            string.IsNullOrEmpty(power) ? "high" : power.ToLowerInvariant());
+    }
+
+    public async Task SaveWifiSettingsAsync(WifiSettings settings, CancellationToken ct = default)
+    {
+        await PostFormAsync("/goform/setWifi", new Dictionary<string, string>
+        {
+            ["module1"] = "wifiEn",
+            ["wifiEn"] = settings.IsEnabled ? "true" : "false",
+            ["module2"] = "wifiBasicCfg",
+            ["wifiSSID"] = settings.Ssid,
+            ["wifiSecurityMode"] = settings.SecurityMode,
+            ["wifiPwd"] = settings.SecurityMode == "none" ? string.Empty : settings.Password,
+            ["wifiHideSSID"] = settings.HideSsid ? "true" : "false",
+            ["module3"] = "wifiAdvCfg",
+            ["wifiMode"] = settings.Mode,
+            ["wifiChannel"] = settings.Channel,
+            ["wifiBandwidth"] = settings.Bandwidth,
+            ["module4"] = "wifiPower",
+            ["wifiPower"] = settings.PowerLevel
+        }, ct);
+    }
+
+    // ==================== Internet (WAN) ====================
+
+    public async Task<InternetSettingsSnapshot> FetchInternetSettingsAsync(CancellationToken ct = default)
+    {
+        var json = await GetModulesAsync("/goform/getWAN", "lanCfg,wanBasicCfg,wanAdvCfg,internetStatus", ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var activeType = InternetConnectionType.Dhcp;
+        var profiles = new Dictionary<InternetConnectionType, InternetProfileConfig>();
+
+        if (root.TryGetProperty("wanBasicCfg", out var wb))
+        {
+            activeType = InternetConnectionTypeExtensions.FromRaw(GetStr(wb, "wanType"));
+
+            var p1 = wb.TryGetProperty("pppoe", out var e1) ? e1 : wb;
+            profiles[InternetConnectionType.Pppoe] = new InternetProfileConfig
+            {
+                UserName = GetStr(p1, "wanPPPoEUser"),
+                Password = GetStr(p1, "wanPPPoEPwd"),
+                Mtu = NonEmpty(GetStr(p1, "wanMtu"), "1480"),
+                ServerName = GetStr(p1, "wanServerName"),
+                ServiceName = GetStr(p1, "wanServiceName")
+            };
+
+            var p2 = wb.TryGetProperty("pppoe2", out var e2) ? e2 : default;
+            profiles[InternetConnectionType.Pppoe2] = new InternetProfileConfig
+            {
+                UserName = GetStr(p2, "wanPPPoEUser"),
+                Password = GetStr(p2, "wanPPPoEPwd"),
+                Mtu = NonEmpty(GetStr(p2, "wanMtu"), "1480"),
+                ServerName = GetStr(p2, "wanServerName"),
+                ServiceName = GetStr(p2, "wanServiceName"),
+                IpType = NonEmpty(GetStr(p2, "ipType").ToLowerInvariant(), "auto"),
+                IpAddress = GetStr(p2, "manualIp"),
+                SubnetMask = GetStr(p2, "manualMask"),
+                DefaultGateway = GetStr(p2, "manualGateway"),
+                PreferredDns = GetStr(p2, "manualPrimaryDns"),
+                AlternateDns = GetStr(p2, "manualSecondaryDns")
+            };
+
+            var ps = wb.TryGetProperty("static", out var es) ? es : wb;
+            profiles[InternetConnectionType.StaticIP] = new InternetProfileConfig
+            {
+                Mtu = NonEmpty(GetStr(ps, "wanMtu"), "1500"),
+                IpAddress = NonEmpty(GetStr(ps, "wanIP"), GetStr(wb, "wanIP")),
+                SubnetMask = NonEmpty(GetStr(ps, "wanMask"), GetStr(wb, "wanMask")),
+                DefaultGateway = NonEmpty(GetStr(ps, "wanGateway"), GetStr(wb, "wanGateway")),
+                PreferredDns = NonEmpty(GetStr(ps, "wanDns1"), GetStr(wb, "wanDns1")),
+                AlternateDns = NonEmpty(GetStr(ps, "wanDns2"), GetStr(wb, "wanDns2"))
+            };
+
+            var pd = wb.TryGetProperty("dhcp", out var ed) ? ed : default;
+            profiles[InternetConnectionType.Dhcp] = new InternetProfileConfig
+            {
+                Mtu = NonEmpty(GetStr(pd, "wanMtu"), "1500")
+            };
+
+            var pp = wb.TryGetProperty("pptp", out var ep) ? ep : default;
+            profiles[InternetConnectionType.Pptp] = new InternetProfileConfig
+            {
+                ServerAddr = GetStr(pp, "pptpServerAddr"),
+                UserName = GetStr(pp, "pptpUserName"),
+                Password = GetStr(pp, "pptpUserPassword"),
+                Mtu = NonEmpty(GetStr(pp, "wanMtu"), "1452"),
+                IpType = NonEmpty(GetStr(pp, "ipType").ToLowerInvariant(), "auto"),
+                IpAddress = GetStr(pp, "manualIp"),
+                SubnetMask = GetStr(pp, "manualMask"),
+                DefaultGateway = GetStr(pp, "manualGateway"),
+                PreferredDns = GetStr(pp, "manualPrimaryDns"),
+                AlternateDns = GetStr(pp, "manualSecondaryDns")
+            };
+
+            var pl = wb.TryGetProperty("l2tp", out var el) ? el : default;
+            profiles[InternetConnectionType.L2tp] = new InternetProfileConfig
+            {
+                ServerAddr = GetStr(pl, "l2tpServerAddr"),
+                UserName = GetStr(pl, "l2tpUserName"),
+                Password = GetStr(pl, "l2tpUserPassword"),
+                Mtu = NonEmpty(GetStr(pl, "wanMtu"), "1452"),
+                IpType = NonEmpty(GetStr(pl, "ipType").ToLowerInvariant(), "auto"),
+                IpAddress = GetStr(pl, "manualIp"),
+                SubnetMask = GetStr(pl, "manualMask"),
+                DefaultGateway = GetStr(pl, "manualGateway"),
+                PreferredDns = GetStr(pl, "manualPrimaryDns"),
+                AlternateDns = GetStr(pl, "manualSecondaryDns")
+            };
+        }
+
+        var lanIP = Host;
+        var lanMask = "255.255.255.0";
+        if (root.TryGetProperty("lanCfg", out var lan))
+        {
+            lanIP = NonEmpty(GetStr(lan, "lanIP"), Host);
+            lanMask = NonEmpty(GetStr(lan, "lanMask"), "255.255.255.0");
+        }
+
+        var hostMac = root.TryGetProperty("wanAdvCfg", out var wa) ? GetStr(wa, "macHost").Trim() : string.Empty;
+        var status = root.TryGetProperty("internetStatus", out var st) ? GetStr(st, "wanConnectStatus").Trim() : string.Empty;
+
+        return new InternetSettingsSnapshot(activeType, profiles, lanIP, lanMask, hostMac, status);
+    }
+
+    public async Task SaveInternetSettingsAsync(InternetConnectionType type, InternetProfileConfig p, CancellationToken ct = default)
+    {
+        var ipTypeValue = type.SupportsAddressType() ? p.IpType : "auto";
+        var isStatic = type == InternetConnectionType.StaticIP;
+        var isManual = type.SupportsAddressType() && p.IpType == "manual";
+
+        var form = new Dictionary<string, string>
+        {
+            ["module1"] = "wanBasicCfg",
+            ["wanType"] = type.RawValue(),
+            ["ipType"] = ipTypeValue,
+            ["wanPPPoEUser"] = type is InternetConnectionType.Pppoe or InternetConnectionType.Pppoe2 ? p.UserName : string.Empty,
+            ["wanPPPoEPwd"] = type is InternetConnectionType.Pppoe or InternetConnectionType.Pppoe2 ? p.Password : string.Empty,
+            ["wanIP"] = isStatic ? p.IpAddress : string.Empty,
+            ["wanMask"] = isStatic ? p.SubnetMask : string.Empty,
+            ["wanGateway"] = isStatic ? p.DefaultGateway : string.Empty,
+            ["wanDns1"] = isStatic ? p.PreferredDns : string.Empty,
+            ["wanDns2"] = isStatic ? p.AlternateDns : string.Empty,
+            ["pptpServerAddr"] = type == InternetConnectionType.Pptp ? p.ServerAddr : string.Empty,
+            ["pptpUserName"] = type == InternetConnectionType.Pptp ? p.UserName : string.Empty,
+            ["pptpUserPassword"] = type == InternetConnectionType.Pptp ? p.Password : string.Empty,
+            ["l2tpServerAddr"] = type == InternetConnectionType.L2tp ? p.ServerAddr : string.Empty,
+            ["l2tpUserName"] = type == InternetConnectionType.L2tp ? p.UserName : string.Empty,
+            ["l2tpUserPassword"] = type == InternetConnectionType.L2tp ? p.Password : string.Empty,
+            ["wanMtu"] = p.Mtu.Trim(),
+            ["wanServerName"] = type is InternetConnectionType.Pppoe or InternetConnectionType.Pppoe2 ? p.ServerName : string.Empty,
+            ["wanServiceName"] = type is InternetConnectionType.Pppoe or InternetConnectionType.Pppoe2 ? p.ServiceName : string.Empty,
+            ["manualIp"] = isManual ? p.IpAddress : string.Empty,
+            ["manualMask"] = isManual ? p.SubnetMask : string.Empty,
+            ["manualGateway"] = isManual ? p.DefaultGateway : string.Empty,
+            ["manualPrimaryDns"] = isManual ? p.PreferredDns : string.Empty,
+            ["manualSecondaryDns"] = isManual ? p.AlternateDns : string.Empty
+        };
+
+        await PostFormAsync("/goform/setWAN", form, ct);
+    }
+
+    public async Task CloneHostMacAsync(string macAddress, CancellationToken ct = default)
+    {
+        await PostFormAsync("/goform/setMacClone", new Dictionary<string, string>
+        {
+            ["module1"] = "wanAdvCfg",
+            ["macClone"] = "clone",
+            ["wanMAC"] = macAddress
+        }, ct);
+    }
+
+    private static string NonEmpty(string value, string fallback) =>
+        string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    // ==================== Administration ====================
+
+    public async Task<RouterManagementInfo> FetchManagementInfoAsync(CancellationToken ct = default)
+    {
+        var json = await GetModulesAsync("/goform/getSysTools", "softWare,wifiRelay", ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var version = "—";
+        var autoMaint = false;
+        var relay = "disabled";
+
+        if (root.TryGetProperty("softWare", out var sw))
+        {
+            var v = GetStr(sw, "softVersion").Trim();
+            if (!string.IsNullOrEmpty(v)) version = v;
+            autoMaint = GetStr(sw, "autoMaintenanceEn").Equals("true", StringComparison.OrdinalIgnoreCase);
+        }
+        if (root.TryGetProperty("wifiRelay", out var wr))
+        {
+            var r = GetStr(wr, "wifiRelayType").Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(r)) relay = r;
+        }
+
+        return new RouterManagementInfo(version, autoMaint, relay);
+    }
+
+    public async Task SetAutoMaintenanceAsync(bool enabled, CancellationToken ct = default)
+    {
+        await PostFormAsync("/goform/setSysTools", new Dictionary<string, string>
+        {
+            ["module1"] = "softWare",
+            ["autoMaintenanceEn"] = enabled ? "true" : "false"
+        }, ct);
+    }
+
+    public async Task RebootRouterAsync(CancellationToken ct = default)
+    {
+        await PostFormAsync("/goform/sysReboot", new Dictionary<string, string>
+        {
+            ["module1"] = "sysOperate",
+            ["action"] = "reboot"
+        }, ct);
+    }
+
+    public async Task FactoryResetRouterAsync(CancellationToken ct = default)
+    {
+        await PostFormAsync("/goform/sysRestore", new Dictionary<string, string>
+        {
+            ["module1"] = "sysOperate",
+            ["action"] = "restore"
+        }, ct);
+    }
+
+    public async Task<byte[]> DownloadBackupConfigAsync(CancellationToken ct = default)
+    {
+        var r = Random.Shared.NextDouble().ToString("0.################", CultureInfo.InvariantCulture);
+        return await _http.GetByteArrayAsync(new Uri($"http://{Host}/cgi-bin/DownloadCfg/RouterCfm.cfg?{r}"), ct);
+    }
+
+    public async Task<byte[]> DownloadSystemLogAsync(CancellationToken ct = default)
+    {
+        var r = Random.Shared.NextDouble().ToString("0.################", CultureInfo.InvariantCulture);
+        return await _http.GetByteArrayAsync(new Uri($"http://{Host}/cgi-bin/DownloadSyslog/RouterSystem.log?{r}"), ct);
+    }
+
+    public async Task UploadFileAsync(string path, string fieldName, string fileName, byte[] bytes, CancellationToken ct = default)
+    {
+        using var content = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(bytes);
+        content.Add(fileContent, fieldName, fileName);
+        using var resp = await _http.PostAsync(new Uri($"http://{Host}{path}"), content, ct);
+        resp.EnsureSuccessStatusCode();
+    }
+
+    private DhcpPoolConfig ParseLanCfg(JsonElement root)
+    {
+        if (!root.TryGetProperty("lanCfg", out var lan)) return DhcpPoolConfig.Default;
+        var lanIP = GetStr(lan, "lanIP").Trim();
+        var start = GetStr(lan, "lanDhcpStartIP").Trim();
+        var end = GetStr(lan, "lanDhcpEndIP").Trim();
+        return new DhcpPoolConfig(
+            string.IsNullOrEmpty(lanIP) ? Host : lanIP,
+            string.IsNullOrEmpty(start) ? "192.168.0.100" : start,
+            string.IsNullOrEmpty(end) ? "192.168.0.200" : end);
+    }
+
+    private static string GetStr(JsonElement el, string prop)
+    {
+        if (el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v))
+        {
+            return v.ValueKind == JsonValueKind.String ? (v.GetString() ?? string.Empty) : v.ToString();
+        }
+        return string.Empty;
+    }
+
     private static string EncodeLimit(int kbps, bool isBlocked)
     {
         if (isBlocked) return "0";
