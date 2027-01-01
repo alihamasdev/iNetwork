@@ -24,6 +24,12 @@ rm -rf "${RESOURCES_DIR}/${APP_NAME}_${APP_NAME}.bundle"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 cp "${ROOT_DIR}/resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
+if [ -n "${APP_VERSION:-}" ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "${CONTENTS_DIR}/Info.plist"
+fi
+if [ -n "${APP_BUILD_NUMBER:-}" ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${APP_BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
+fi
 cp "${REPO_ROOT}/shared/oui-vendors.json" "${RESOURCES_DIR}/oui-vendors.json"
 
 mkdir -p "${CONTENTS_DIR}/Library/LaunchAgents"

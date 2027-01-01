@@ -1,12 +1,21 @@
 param(
+    [string]$Version = "1.0.0",
+    [string]$NumericVersion = "1.0.0.0",
     [switch]$SkipInstaller
 )
 
 $ErrorActionPreference = "Stop"
 $WinDir = Split-Path -Parent $PSScriptRoot
 
-Write-Host "Publishing iNetwork (Release, win-x64, framework-dependent)..."
-dotnet publish "$WinDir\iNetwork.csproj" -c Release -p:Platform=x64 -r win-x64 --no-self-contained
+Write-Host "Publishing iNetwork $Version ($NumericVersion) (Release, win-x64, framework-dependent)..."
+dotnet publish "$WinDir\iNetwork.csproj" `
+    -c Release `
+    -p:Platform=x64 `
+    -r win-x64 `
+    --no-self-contained `
+    -p:Version="$Version" `
+    -p:FileVersion="$NumericVersion" `
+    -p:AssemblyVersion="$NumericVersion"
 
 if ($SkipInstaller) {
     Write-Host "Publish complete (installer skipped)."
@@ -26,5 +35,5 @@ if (-not $iscc) {
 }
 
 Write-Host "Compiling installer with $iscc..."
-& $iscc "$WinDir\installer\inetwork-setup.iss"
+& $iscc "/DMyAppVersion=$Version" "/DMyNumericVersion=$NumericVersion" "$WinDir\installer\inetwork-setup.iss"
 Write-Host "Installer created under $WinDir\dist\"

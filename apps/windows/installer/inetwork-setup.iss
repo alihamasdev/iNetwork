@@ -3,7 +3,12 @@
 ; Registers the on-demand Manual Windows Service `iNetworkUsageHelper` so Current Usage works with zero UAC prompts.
 
 #define MyAppName "iNetwork"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
+#ifndef MyNumericVersion
+  #define MyNumericVersion "1.0.0.0"
+#endif
 #define MyAppPublisher "iNetwork"
 #define MyAppExeName "iNetwork.exe"
 #define PublishDir "..\bin\x64\Release\net8.0-windows10.0.22621.0\win-x64\publish"
@@ -12,6 +17,7 @@
 AppId={{8D6E4E42-9C7C-4A89-9E7C-2B7E8A5E1B01}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyNumericVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}

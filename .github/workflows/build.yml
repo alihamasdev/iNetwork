@@ -1,0 +1,196 @@
+name: Build & Release
+
+on:
+  # Manual "Run workflow" button: build-only verification (never creates a GitHub Release).
+  workflow_dispatch:
+
+  # Pushing a version tag (e.g. v1.0.0-alpha.1, v1.0.0-beta.1, v1.0.0) validates, builds, and publishes a GitHub Release.
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  # Stage 1: Validate version format & ensure tag is not already released before spending macOS/Windows runner time.
+  validate:
+    name: Validate Version
+    runs-on: ubuntu-latest
+    outputs:
+      is_release: ${{ steps.check.outputs.is_release }}
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      numeric_version: ${{ steps.check.outputs.numeric_version }}
+      is_prerelease: ${{ steps.check.outputs.is_prerelease }}
+    steps:
+      - name: Check version & release status
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RUN_NUM="${{ github.run_number }}"
+            echo "Manual Run workflow triggered (build-only verification, no GitHub Release)."
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=0.0.0-dev.${RUN_NUM}" >> "$GITHUB_OUTPUT"
+            echo "numeric_version=0.0.0.${RUN_NUM}" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+
+          # Valid formats: 1.0.0, 1.0.0-alpha.1, 1.0.0-beta.2, 1.0.0-rc.1
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.([0-9]+))?$ ]]; then
+            echo "::error::Invalid version tag '${TAG}'. Expected vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N (e.g. v1.0.0-alpha.1)."
+            exit 1
+          fi
+
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          PRERELEASE_LABEL="${BASH_REMATCH[5]}"
+          PRERELEASE_NUM="${BASH_REMATCH[6]}"
+
+          if [ -n "$PRERELEASE_LABEL" ]; then
+            NUMERIC_VERSION="${MAJOR}.${MINOR}.${PATCH}.${PRERELEASE_NUM}"
+            IS_PRERELEASE="true"
+          else
+            NUMERIC_VERSION="${MAJOR}.${MINOR}.${PATCH}.0"
+            IS_PRERELEASE="false"
+          fi
+
+          # Block accidental re-release of an already-published version.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release '${TAG}' already exists on GitHub! Bump the version before tagging."
+            exit 1
+          fi
+
+          echo "Validated release tag: ${TAG} (version=${VERSION}, numeric=${NUMERIC_VERSION}, prerelease=${IS_PRERELEASE})"
+          echo "is_release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "numeric_version=${NUMERIC_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+  # Stage 2a: Build macOS Apple Silicon DMG
+  build-macos:
+    name: Build macOS (arm64)
+    needs: validate
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Import Apple Development certificate (if configured)
+        env:
+          CERT_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_BASE64" ] || [ -z "$CERT_PASSWORD" ]; then
+            echo "No macOS signing certificate secrets configured; falling back to ad-hoc signing."
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="${RUNNER_TEMP}/app-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          CERT_PATH="${RUNNER_TEMP}/cert.p12"
+
+          echo "$CERT_BASE64" | base64 --decode > "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          security import "$CERT_PATH" \
+            -P "$CERT_PASSWORD" \
+            -A \
+            -t cert \
+            -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+      - name: Build macOS DMG
+        env:
+          APP_VERSION: ${{ needs.validate.outputs.version }}
+          APP_BUILD_NUMBER: ${{ needs.validate.outputs.numeric_version }}
+        run: ./apps/macos/scripts/create-dmg.sh
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inetwork-macos-dmg
+          path: apps/macos/build/iNetwork-*.dmg
+          if-no-files-found: error
+
+  # Stage 2b: Build Windows 11 x64 Smart Installer (.exe)
+  build-windows:
+    name: Build Windows (x64)
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build Windows Installer
+        shell: pwsh
+        run: |
+          ./apps/windows/scripts/build-installer.ps1 `
+            -Version "${{ needs.validate.outputs.version }}" `
+            -NumericVersion "${{ needs.validate.outputs.numeric_version }}"
+
+      - name: Upload Windows Installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inetwork-windows-installer
+          path: apps/windows/dist/iNetwork-Setup-*.exe
+          if-no-files-found: error
+
+  # Stage 3: Publish GitHub Release (ONLY on v* git tag pushes, never on manual Run workflow)
+  release:
+    name: Publish GitHub Release
+    needs: [validate, build-macos, build-windows]
+    if: needs.validate.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: inetwork-macos-dmg
+          path: release-assets
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: inetwork-windows-installer
+          path: release-assets
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
+        run: |
+          ARGS=(
+            "$TAG"
+            release-assets/*
+            --title "iNetwork ${VERSION}"
+            --generate-notes
+          )
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release create "${ARGS[@]}"
