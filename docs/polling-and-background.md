@@ -18,8 +18,8 @@ iNetwork separates lightweight status polling from heavier device/QoS polling to
 
 - Tied strictly to **New Device Alerts** (default `true`), completely independent of **Open at Login**.
 - Uses bundled LaunchAgent `Contents/Library/LaunchAgents/com.inetwork.macos.monitor.plist` (`AssociatedBundleIdentifiers: ["com.inetwork.macos"]`) so macOS **System Settings → General → Login Items & Extensions → Allow in the Background** displays **iNetwork** with its real app icon.
-- `launchd` invokes `iNetwork --background-check` every `30s` (`StartInterval: 30`, matching the shortest Settings option) with `NSApp.setActivationPolicy(.prohibited)` (zero Dock icon, zero window):
-  1. Exits immediately if the main GUI app is already running, or if **New Device Alerts** is OFF.
+- `launchd` invokes `iNetwork --background-check` every `30s` (`StartInterval: 30`, matching the shortest Settings option). `INetworkEntryPoint.main()` intercepts `--background-check` **before** calling `INetworkApp.main()` / initializing `NSApplication`, so macOS never connects to WindowServer or flashes a transient Dock icon:
+  1. Exits immediately if another instance of the main GUI app is already running (checked by PID via `NSRunningApplication`), or if **New Device Alerts** is OFF.
   2. Checks `lastBackgroundCheckAt` against the user's configured **Background Check Interval** (`30s`–`180s`); exits without making any network request if the interval hasn't elapsed.
   3. Detects the active gateway, calls `fetchQos()`, compares against SwiftData `KnownDevice`s, sends a macOS notification for any new untrusted device, and exits (~100ms).
 - **Runs after Mac restart even if Open at Login is OFF**, because `launchd` automatically starts registered LaunchAgents at login.
