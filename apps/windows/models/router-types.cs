@@ -293,15 +293,6 @@ public sealed record PortForwardingRule(
     int ExternalPort,
     string Protocol); // "both" | "tcp" | "udp"
 
-public sealed record RemoteAccessSettings(
-    bool IsEnabled,
-    string AccessType, // "any" | "specified"
-    string CustomIP,
-    int Port,
-    string WanIP,
-    string LanIP,
-    string LanMask);
-
 public sealed record WifiSettings(
     bool IsEnabled,
     string Ssid,
@@ -395,6 +386,71 @@ public sealed record InternetSettingsSnapshot(
     string LanMask,
     string HostMac,
     string WanConnectStatus);
+
+public enum WifiRelayMode
+{
+    Disabled,
+    Wisp,
+    UniversalRepeater,
+    Ap
+}
+
+public static class WifiRelayModeExtensions
+{
+    public static WifiRelayMode FromRaw(string? raw) => (raw ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "wisp" => WifiRelayMode.Wisp,
+        "client+ap" => WifiRelayMode.UniversalRepeater,
+        "ap" => WifiRelayMode.Ap,
+        _ => WifiRelayMode.Disabled
+    };
+
+    public static string DisplayName(this WifiRelayMode mode) => mode switch
+    {
+        WifiRelayMode.Wisp => "WISP Mode",
+        WifiRelayMode.UniversalRepeater => "Universal Repeater Mode",
+        WifiRelayMode.Ap => "AP Mode",
+        _ => "Router Mode"
+    };
+
+    public static bool LocksWirelessChannel(this WifiRelayMode mode) =>
+        mode is WifiRelayMode.Wisp or WifiRelayMode.UniversalRepeater;
+
+    public static bool SupportsPage(this WifiRelayMode mode, Type? pageType)
+    {
+        if (pageType is null || mode == WifiRelayMode.Disabled) return true;
+        var name = pageType.Name;
+        return name switch
+        {
+            "StatusPage" => mode != WifiRelayMode.Ap,
+            "DevicesPage" or "SavedDevicesPage" or "StaticIPPage" or "PortForwardingPage" =>
+                mode is not (WifiRelayMode.UniversalRepeater or WifiRelayMode.Ap),
+            "InternetPage" => mode == WifiRelayMode.Disabled,
+            _ => true
+        };
+    }
+
+    public static string FeatureNameForPage(Type? pageType) => pageType?.Name switch
+    {
+        "StatusPage" => "Status",
+        "DevicesPage" or "SavedDevicesPage" => "Devices",
+        "StaticIPPage" => "Static IP",
+        "PortForwardingPage" => "Port Forwarding",
+        "InternetPage" => "Internet",
+        _ => "This feature"
+    };
+
+    public static string UnsupportedMessage(this WifiRelayMode mode, string featureName) => mode switch
+    {
+        WifiRelayMode.Wisp =>
+            "This router is connected wirelessly using WISP mode instead of a WAN Ethernet cable, so wired Internet (WAN) settings are not used.",
+        WifiRelayMode.UniversalRepeater =>
+            $"{featureName} is disabled while this router is in Universal Repeater mode because DHCP, NAT, and QoS are handled by the parent router. Switch the repeater to WISP mode if you want to manage repeater clients independently.",
+        WifiRelayMode.Ap =>
+            $"{featureName} is disabled while this router is in AP mode because routing, DHCP, and QoS are handled by the parent router. Switch to WISP mode if you want to manage clients independently.",
+        _ => string.Empty
+    };
+}
 
 public sealed record RouterManagementInfo(
     string SoftwareVersion,

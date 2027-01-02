@@ -239,7 +239,7 @@ struct RouterManagementView: View {
         errorMessage = nil
         clearSuccess()
         do {
-            info = try await store.activeAdapter.fetchRouterManagementInfo()
+            info = try await store.localDeviceAdapter.fetchRouterManagementInfo()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -265,7 +265,7 @@ struct RouterManagementView: View {
         clearSuccess()
         defer { busyAction = nil }
         do {
-            try await store.activeAdapter.factoryResetRouter()
+            try await store.localDeviceAdapter.factoryResetRouter()
             showSuccess("Factory reset started. Your router will reboot to default settings.")
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -278,7 +278,7 @@ struct RouterManagementView: View {
         clearSuccess()
         defer { busyAction = nil }
         do {
-            let data = try await store.activeAdapter.downloadConfigurationBackup()
+            let data = try await store.localDeviceAdapter.downloadConfigurationBackup()
             guard let destination = presentSavePanel(defaultFilename: "RouterCfm.cfg") else { return }
             try data.write(to: destination, options: .atomic)
             showSuccess("Configuration backup saved to \(destination.lastPathComponent).")
@@ -293,7 +293,7 @@ struct RouterManagementView: View {
         clearSuccess()
         defer { busyAction = nil }
         do {
-            let data = try await store.activeAdapter.downloadSystemLog()
+            let data = try await store.localDeviceAdapter.downloadSystemLog()
             guard let destination = presentSavePanel(defaultFilename: "RouterSystem.log") else { return }
             try data.write(to: destination, options: .atomic)
             showSuccess("System log exported to \(destination.lastPathComponent).")
@@ -332,7 +332,7 @@ struct RouterManagementView: View {
         clearSuccess()
         defer { busyAction = nil }
         do {
-            try await store.activeAdapter.uploadConfigurationRestore(fileData: file.data, filename: file.filename)
+            try await store.localDeviceAdapter.uploadConfigurationRestore(fileData: file.data, filename: file.filename)
             showSuccess("Configuration uploaded. Your router is applying settings and rebooting.")
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -369,7 +369,7 @@ struct RouterManagementView: View {
         clearSuccess()
         defer { busyAction = nil }
         do {
-            try await store.activeAdapter.uploadFirmwareUpgrade(fileData: file.data, filename: file.filename)
+            try await store.localDeviceAdapter.uploadFirmwareUpgrade(fileData: file.data, filename: file.filename)
             showSuccess("Firmware uploaded. Your router is upgrading and will reboot shortly.")
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -384,7 +384,7 @@ struct RouterManagementView: View {
         errorMessage = nil
 
         do {
-            try await store.activeAdapter.updateAutoMaintenance(isEnabled: newValue)
+            try await store.localDeviceAdapter.updateAutoMaintenance(isEnabled: newValue)
         } catch {
             if info == updated {
                 info = previous

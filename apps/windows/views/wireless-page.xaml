@@ -40,8 +40,8 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Security Mode" FontSize="14" VerticalAlignment="Center" />
-                            <ComboBox x:Name="SecurityCombo" Grid.Column="1" Width="260" VerticalAlignment="Center" SelectionChanged="SecurityCombo_SelectionChanged">
-                                <ComboBoxItem Content="WPA/WPA2-PSK Mixed (Recommended)" Tag="wpa&amp;wpa2" />
+                            <ComboBox x:Name="SecurityCombo" Grid.Column="1" Width="240" VerticalAlignment="Center" SelectionChanged="SecurityCombo_SelectionChanged">
+                                <ComboBoxItem Content="WPA/WPA2-PSK Mixed" Tag="wpa&amp;wpa2" />
                                 <ComboBoxItem Content="WPA2-PSK" Tag="wpa2-psk" />
                                 <ComboBoxItem Content="WPA-PSK" Tag="wpa-psk" />
                                 <ComboBoxItem Content="None (Open)" Tag="none" />
@@ -93,7 +93,7 @@
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                         <!-- Channel -->
-                        <Grid Padding="20,16" ColumnSpacing="16">
+                        <Grid x:Name="ChannelRow" Padding="20,16" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -119,10 +119,10 @@
                                 <ComboBoxItem Content="Channel 13" Tag="13" />
                             </ComboBox>
                         </Grid>
-                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                        <Border x:Name="ChannelDivider" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                         <!-- Bandwidth -->
-                        <Grid Padding="20,16" ColumnSpacing="16">
+                        <Grid x:Name="BandwidthRow" Padding="20,16" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -137,7 +137,7 @@
                                 <ComboBoxItem Content="40 MHz" Tag="40" />
                             </ComboBox>
                         </Grid>
-                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                        <Border x:Name="BandwidthDivider" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                         <!-- Transmit Power -->
                         <Grid Padding="20,16" ColumnSpacing="16">

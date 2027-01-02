@@ -9,7 +9,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case savedDevices = "Saved Devices"
     case staticIP = "Static IP"
     case portForwarding = "Port Forwarding"
-    case remoteAccess = "Remote Access"
     case wireless = "Wireless"
     case internet = "Internet"
     case routerManagement = "Administration"
@@ -20,7 +19,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     static var routeGroups: [[SidebarDestination]] {
         [
             [.status, .devices, .currentUsage],
-            [.staticIP, .portForwarding, .remoteAccess],
+            [.staticIP, .portForwarding],
             [.wireless, .internet, .routerManagement]
         ]
     }
@@ -35,7 +34,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .portForwarding: "arrow.left.arrow.right"
         case .wireless: "wifi"
         case .internet: "cloud.fill"
-        case .remoteAccess: "globe"
         case .routerManagement: "wrench.and.screwdriver.fill"
         case .settings: "gearshape"
         }
@@ -51,7 +49,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .portForwarding: .teal
         case .wireless: .orange
         case .internet: .mint
-        case .remoteAccess: .cyan
         case .routerManagement: .gray
         case .settings: nil
         }
@@ -125,10 +122,17 @@ struct SidebarView: View {
         )
     }
 
+    private var visibleRouteGroups: [[SidebarDestination]] {
+        let hideInternet = store.wifiRelayMode != .disabled
+        return SidebarDestination.routeGroups.map { group in
+            hideInternet ? group.filter { $0 != .internet } : group
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             List(selection: sidebarSelection) {
-                ForEach(SidebarDestination.routeGroups, id: \.self) { group in
+                ForEach(visibleRouteGroups, id: \.self) { group in
                     Section {
                         ForEach(group, id: \.self) { route in
                             SidebarRowContent(route: route)
@@ -159,6 +163,11 @@ struct SidebarView: View {
         }
         .onChange(of: navModel.selection) { _, newSelection in
             syncSidebarFocus(for: newSelection)
+        }
+        .onChange(of: store.wifiRelayMode) { _, newMode in
+            if newMode != .disabled && navModel.selection == .internet {
+                navModel.navigate(to: .status)
+            }
         }
     }
 
@@ -203,6 +212,28 @@ struct MainDetailView: View {
     @State private var selectedDevice: KnownDevice?
     @State private var adminPasswordDraft: String = ""
 
+    private func isSupportedInCurrentRelayMode(_ destination: SidebarDestination) -> Bool {
+        if destination == .internet {
+            return store.wifiRelayMode == .disabled
+        }
+        // When a bridged repeater/AP is detected via tendawifi.com, router-level pages
+        // continue targeting the parent router (default gateway), while Wireless & Administration
+        // target the bridged repeater directly.
+        if store.isBridgedRepeaterActive {
+            return true
+        }
+        switch destination {
+        case .status:
+            return store.wifiRelayMode != .ap
+        case .devices, .savedDevices, .staticIP, .portForwarding:
+            return store.wifiRelayMode != .universalRepeater && store.wifiRelayMode != .ap
+        case .internet:
+            return store.wifiRelayMode == .disabled
+        case .currentUsage, .wireless, .routerManagement, .settings:
+            return true
+        }
+    }
+
     var body: some View {
         Group {
             if navModel.selection != .settings && navModel.selection != .currentUsage && store.compatibility != .supportedTenda {
@@ -212,6 +243,13 @@ struct MainDetailView: View {
                 ) {
                     Task { await store.recheckCompatibility() }
                 }
+            } else if !isSupportedInCurrentRelayMode(navModel.selection) {
+                RelayModeUnsupportedView(
+                    featureName: navModel.selection.rawValue,
+                    mode: store.wifiRelayMode,
+                    parentGatewayIP: store.parentGatewayIP,
+                    onConnectParent: { store.resetToDetectedGateway() }
+                )
             } else {
                 switch navModel.selection {
                 case .status:
@@ -246,8 +284,6 @@ struct MainDetailView: View {
                     WifiSettingsView()
                 case .internet:
                     InternetSettingsView()
-                case .remoteAccess:
-                    RemoteAccessView()
                 case .routerManagement:
                     RouterManagementView()
                 case .settings:

@@ -17,7 +17,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private var navigationGroup: NSToolbarItemGroup?
     private var headingLabel: NSTextField?
     private var searchToolbarItem: NSSearchToolbarItem?
-    private var remoteAccessSwitch: NSSwitch?
     private var isSearchingDevices = false
     private var searchOpenedAt: Date = .distantPast
 
@@ -29,7 +28,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     private let savedDevicesID = NSToolbarItem.Identifier("iNetworkSavedDevices")
     private let addStaticIPID = NSToolbarItem.Identifier("iNetworkAddStaticIP")
     private let addPortForwardingID = NSToolbarItem.Identifier("iNetworkAddPortForwarding")
-    private let remoteAccessToggleID = NSToolbarItem.Identifier("iNetworkRemoteAccessToggle")
 
     init(store: NetworkStore, container: ModelContainer) {
         self.store = store
@@ -42,9 +40,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             self?.syncToolbarAndStore()
         }
         store.onPortForwardingCountChange = { [weak self] in
-            self?.syncToolbarAndStore()
-        }
-        store.onRemoteAccessStateChange = { [weak self] in
             self?.syncToolbarAndStore()
         }
     }
@@ -169,7 +164,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         let showSavedDevices = (route == .devices)
         let showAddStaticIP = (route == .staticIP) && (store.staticIPReservations.count < NetworkStore.maxStaticIPReservations)
         let showAddPortForwarding = (route == .portForwarding) && (store.portForwardingRules.count < NetworkStore.maxPortForwardingRules)
-        let showRemoteAccessToggle = (route == .remoteAccess) && (store.compatibility == .supportedTenda)
 
         isSearchingDevices = false
         if !showSearchControls {
@@ -185,10 +179,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
         if showSavedDevices { desiredTrailing.append(savedDevicesID) }
         if showAddStaticIP { desiredTrailing.append(addStaticIPID) }
         if showAddPortForwarding { desiredTrailing.append(addPortForwardingID) }
-        if showRemoteAccessToggle { desiredTrailing.append(remoteAccessToggleID) }
 
         let trailingPool: Set<NSToolbarItem.Identifier> = [
-            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID, remoteAccessToggleID
+            searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID
         ]
         let currentTrailing = toolbar.items.map(\.itemIdentifier).filter { trailingPool.contains($0) }
         if currentTrailing != desiredTrailing {
@@ -206,12 +199,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             searchToolbarItem?.searchField.stringValue = currentSearchText
             searchToolbarItem?.searchField.placeholderString = currentSearchPlaceholder
         }
-
-        if showRemoteAccessToggle, let toggle = remoteAccessSwitch {
-            let isOn = store.remoteAccessSettings?.isEnabled ?? false
-            toggle.state = isOn ? .on : .off
-            toggle.isEnabled = store.remoteAccessSettings != nil
-        }
     }
 
     // MARK: - NSToolbarDelegate
@@ -221,7 +208,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID, remoteAccessToggleID]
+        [separatorID, navigationID, headingID, .flexibleSpace, searchButtonID, searchFieldID, savedDevicesID, addStaticIPID, addPortForwardingID]
     }
 
     func toolbar(
@@ -347,33 +334,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
             return item
         }
 
-        if id == remoteAccessToggleID {
-            let toggle = NSSwitch()
-            toggle.controlSize = .small
-            toggle.state = (store.remoteAccessSettings?.isEnabled ?? false) ? .on : .off
-            toggle.isEnabled = store.remoteAccessSettings != nil
-            toggle.target = self
-            toggle.action = #selector(remoteAccessToggled(_:))
-            toggle.translatesAutoresizingMaskIntoConstraints = false
-
-            let container = NSView()
-            container.addSubview(toggle)
-            NSLayoutConstraint.activate([
-                toggle.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
-                toggle.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
-                toggle.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-                container.heightAnchor.constraint(greaterThanOrEqualTo: toggle.heightAnchor)
-            ])
-
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Remote Access"
-            item.toolTip = "Enable or disable remote access"
-            item.view = container
-            item.isBordered = false
-            remoteAccessSwitch = toggle
-            return item
-        }
-
         return nil
     }
 
@@ -393,13 +353,6 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
     @objc private func addPortForwardingClicked(_ sender: Any?) {
         navModel.isPresentingAddPortForwarding = true
-    }
-
-    @objc private func remoteAccessToggled(_ sender: NSSwitch) {
-        let isEnabled = (sender.state == .on)
-        Task {
-            await store.toggleRemoteAccess(isEnabled: isEnabled)
-        }
     }
 
     @objc private func openSavedDevices(_ sender: Any?) {

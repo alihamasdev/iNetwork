@@ -33,7 +33,7 @@ public sealed partial class AdministrationPage : Page
         _isLoading = true;
         try
         {
-            var info = await _store.Adapter.FetchManagementInfoAsync();
+            var info = await _store.LocalDeviceAdapter.FetchManagementInfoAsync();
             FirmwareVersionText.Text = info.SoftwareVersion;
             AutoMaintToggle.IsOn = info.AutoMaintenanceEnabled;
         }
@@ -53,7 +53,7 @@ public sealed partial class AdministrationPage : Page
         try
         {
             StatusBanner.IsOpen = false;
-            await _store.Adapter.SetAutoMaintenanceAsync(AutoMaintToggle.IsOn);
+            await _store.LocalDeviceAdapter.SetAutoMaintenanceAsync(AutoMaintToggle.IsOn);
         }
         catch (Exception ex)
         {
@@ -72,7 +72,7 @@ public sealed partial class AdministrationPage : Page
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
 
-            var bytes = await _store.Adapter.DownloadBackupConfigAsync();
+            var bytes = await _store.LocalDeviceAdapter.DownloadBackupConfigAsync();
             await File.WriteAllBytesAsync(file.Path, bytes);
         }
         catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, ex.Message); }
@@ -90,7 +90,7 @@ public sealed partial class AdministrationPage : Page
             if (file is null) return;
 
             var bytes = await File.ReadAllBytesAsync(file.Path);
-            await _store.Adapter.UploadFileAsync("/cgi-bin/UploadCfg", "inportFile", file.Name, bytes);
+            await _store.LocalDeviceAdapter.UploadFileAsync("/cgi-bin/UploadCfg", "inportFile", file.Name, bytes);
         }
         catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, ex.Message); }
     }
@@ -106,7 +106,7 @@ public sealed partial class AdministrationPage : Page
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
 
-            var bytes = await _store.Adapter.DownloadSystemLogAsync();
+            var bytes = await _store.LocalDeviceAdapter.DownloadSystemLogAsync();
             await File.WriteAllBytesAsync(file.Path, bytes);
         }
         catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, ex.Message); }
@@ -135,7 +135,7 @@ public sealed partial class AdministrationPage : Page
             if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
 
             var bytes = await File.ReadAllBytesAsync(file.Path);
-            await _store.Adapter.UploadFileAsync("/cgi-bin/upgrade", "upgradeFile", file.Name, bytes);
+            await _store.LocalDeviceAdapter.UploadFileAsync("/cgi-bin/upgrade", "upgradeFile", file.Name, bytes);
         }
         catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, ex.Message); }
     }
@@ -157,7 +157,7 @@ public sealed partial class AdministrationPage : Page
             try
             {
                 StatusBanner.IsOpen = false;
-                await _store.Adapter.RebootRouterAsync();
+                await _store.LocalDeviceAdapter.RebootRouterAsync();
             }
             catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, ex.Message); }
         }
@@ -180,7 +180,7 @@ public sealed partial class AdministrationPage : Page
             try
             {
                 StatusBanner.IsOpen = false;
-                await _store.Adapter.FactoryResetRouterAsync();
+                await _store.LocalDeviceAdapter.FactoryResetRouterAsync();
             }
             catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, ex.Message); }
         }

@@ -31,7 +31,7 @@ public sealed partial class WirelessPage : Page
         if (_store is null) return;
         try
         {
-            _loaded = await _store.Adapter.FetchWifiSettingsAsync();
+            _loaded = await _store.LocalDeviceAdapter.FetchWifiSettingsAsync();
             ApplyBasic(_loaded);
             ApplyAdvanced(_loaded);
         }
@@ -54,6 +54,13 @@ public sealed partial class WirelessPage : Page
 
     private void ApplyAdvanced(WifiSettings s)
     {
+        var lockChannel = _store?.WifiRelayMode.LocksWirelessChannel() ?? false;
+        var vis = lockChannel ? Visibility.Collapsed : Visibility.Visible;
+        ChannelRow.Visibility = vis;
+        ChannelDivider.Visibility = vis;
+        BandwidthRow.Visibility = vis;
+        BandwidthDivider.Visibility = vis;
+
         SelectByTag(ChannelCombo, s.Channel);
         SelectByTag(BandwidthCombo, s.Bandwidth);
         SelectByTag(PowerCombo, s.PowerLevel);
@@ -105,7 +112,7 @@ public sealed partial class WirelessPage : Page
         SaveAdvancedBtn.IsEnabled = false;
         try
         {
-            await _store.Adapter.SaveWifiSettingsAsync(updated);
+            await _store.LocalDeviceAdapter.SaveWifiSettingsAsync(updated);
             _loaded = updated;
         }
         catch (Exception ex)

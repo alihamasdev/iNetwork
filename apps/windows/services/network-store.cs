@@ -10,6 +10,7 @@ namespace INetwork.Services;
 public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 {
     private readonly TendaRouterAdapter _adapter = new();
+    private readonly TendaRouterAdapter _repeaterAdapter = new("tendawifi.com");
     private readonly DispatcherQueue _dispatcher;
     private readonly AppSettingsData _settings;
     private readonly List<LiveSpeedPoint> _speedHistory = [];
@@ -27,6 +28,9 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     private bool _hasSeededInitialData;
     private bool _hasCompletedInitialPoll;
     private bool _hasVerifiedLoginPasswordState;
+    private bool _hasLoadedRelayMode;
+    private WifiRelayMode _wifiRelayMode = WifiRelayMode.Disabled;
+    private bool _isBridgedRepeaterActive;
     private string? _currentGatewayMac;
     private bool _isCurrentGatewayVerifiedSupported;
     private int _consecutiveFailureCount;
@@ -40,6 +44,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     public event EventHandler<KnownDevice>? UnknownDeviceDetected;
 
     public TendaRouterAdapter Adapter => _adapter;
+    public TendaRouterAdapter LocalDeviceAdapter => IsBridgedRepeaterActive ? _repeaterAdapter : _adapter;
     public DeviceUsageMonitor UsageMonitor { get; }
     public DhcpPoolConfig DhcpPool { get; private set; } = DhcpPoolConfig.Default;
     public IReadOnlyDictionary<string, StaticIPReservation> StaticIPByMac => _staticIPByMac;
@@ -97,6 +102,31 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
     {
         get => _isCheckingCompatibility;
         private set => SetField(ref _isCheckingCompatibility, value);
+    }
+
+    public WifiRelayMode WifiRelayMode
+    {
+        get => _wifiRelayMode;
+        private set => SetField(ref _wifiRelayMode, value);
+    }
+
+    public bool IsBridgedRepeaterActive
+    {
+        get => _isBridgedRepeaterActive;
+        private set => SetField(ref _isBridgedRepeaterActive, value);
+    }
+
+    public string? ParentGatewayIP
+    {
+        get
+        {
+            var detected = GatewayDiscoveryService.DetectDefaultGateway();
+            if (string.IsNullOrWhiteSpace(detected) || detected.Equals(RouterHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            return detected;
+        }
     }
 
     private string _routerHost = AppConfig.DefaultRouterHost;
@@ -329,8 +359,50 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             _ = RefreshStaticIPsAsync();
         }
 
+        if (!_hasLoadedRelayMode)
+        {
+            _ = RefreshWifiRelayModeIfNeededAsync();
+        }
+
         StartStatusPolling();
         StartQosPolling();
+    }
+
+    public async Task RefreshWifiRelayModeIfNeededAsync()
+    {
+        if (Compatibility.Kind != RouterCompatibilityKind.SupportedTenda) return;
+        try
+        {
+            var info = await _adapter.FetchManagementInfoAsync();
+            var primaryMode = WifiRelayModeExtensions.FromRaw(info.WifiRelayType);
+            if (primaryMode == WifiRelayMode.Disabled)
+            {
+                var repeaterPwd = CredentialStore.LoadPassword("tendawifi.com");
+                _repeaterAdapter.Configure("tendawifi.com", repeaterPwd);
+                try
+                {
+                    var repeaterInfo = await _repeaterAdapter.FetchManagementInfoAsync();
+                    var repeaterMode = WifiRelayModeExtensions.FromRaw(repeaterInfo.WifiRelayType);
+                    if (repeaterMode is WifiRelayMode.UniversalRepeater or WifiRelayMode.Ap)
+                    {
+                        WifiRelayMode = repeaterMode;
+                        IsBridgedRepeaterActive = true;
+                        _hasLoadedRelayMode = true;
+                        return;
+                    }
+                }
+                catch { }
+                WifiRelayMode = WifiRelayMode.Disabled;
+                IsBridgedRepeaterActive = false;
+            }
+            else
+            {
+                WifiRelayMode = primaryMode;
+                IsBridgedRepeaterActive = false;
+            }
+            _hasLoadedRelayMode = true;
+        }
+        catch { }
     }
 
     public void StopPolling()
@@ -678,6 +750,9 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
         _adminPassword = CredentialStore.LoadPassword(detected);
         _adapter.Configure(detected, _adminPassword);
+        _hasLoadedRelayMode = false;
+        WifiRelayMode = WifiRelayMode.Disabled;
+        IsBridgedRepeaterActive = false;
 
         ApplyCachedCompatibility(detected, detectedMac);
 

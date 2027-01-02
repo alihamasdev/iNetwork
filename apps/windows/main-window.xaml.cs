@@ -192,11 +192,6 @@ public sealed partial class MainWindow : Window
             NavView.SelectedItem = PortForwardingNavItem;
             _store.SetActiveRoute("portfwd");
         }
-        else if (e.SourcePageType == typeof(RemoteAccessPage))
-        {
-            NavView.SelectedItem = RemoteAccessNavItem;
-            _store.SetActiveRoute("remote");
-        }
         else if (e.SourcePageType == typeof(WirelessPage))
         {
             NavView.SelectedItem = WirelessNavItem;
@@ -246,7 +241,6 @@ public sealed partial class MainWindow : Window
             "usage" => typeof(CurrentUsagePage),
             "staticip" => typeof(StaticIPPage),
             "portfwd" => typeof(PortForwardingPage),
-            "remote" => typeof(RemoteAccessPage),
             "wireless" => typeof(WirelessPage),
             "internet" => typeof(InternetPage),
             "admin" => typeof(AdministrationPage),
@@ -276,23 +270,64 @@ public sealed partial class MainWindow : Window
         {
             _ = ShowQuickSetupDialogAsync(_store.QuickSetupUri);
         }
-        else if (e.PropertyName is nameof(NetworkStore.Compatibility) or nameof(NetworkStore.IsCheckingCompatibility))
+        else if (e.PropertyName is nameof(NetworkStore.Compatibility) or nameof(NetworkStore.IsCheckingCompatibility) or nameof(NetworkStore.WifiRelayMode) or nameof(NetworkStore.IsBridgedRepeaterActive))
         {
             UpdateCompatibilityOverlay();
         }
     }
 
+    private bool _isShowingRelayUnsupported;
+
     private void UpdateCompatibilityOverlay()
     {
-        var isSettingsOrUsage = ContentFrame.CurrentSourcePageType == typeof(SettingsPage)
-            || ContentFrame.CurrentSourcePageType == typeof(CurrentUsagePage);
-        var compat = _store.Compatibility;
-        var showOverlay = !isSettingsOrUsage && compat.Kind != RouterCompatibilityKind.SupportedTenda;
+        var currentPage = ContentFrame.CurrentSourcePageType;
+        var isRepeaterMode = _store.WifiRelayMode != WifiRelayMode.Disabled;
+        InternetNavItem.Visibility = isRepeaterMode ? Visibility.Collapsed : Visibility.Visible;
+        if (isRepeaterMode && currentPage == typeof(InternetPage))
+        {
+            ContentFrame.Navigate(typeof(StatusPage), _store);
+            return;
+        }
 
+        var isSettingsOrUsage = currentPage == typeof(SettingsPage)
+            || currentPage == typeof(CurrentUsagePage);
+        var compat = _store.Compatibility;
+        var showRouterUnsupported = !isSettingsOrUsage && compat.Kind != RouterCompatibilityKind.SupportedTenda;
+        var showRelayUnsupported = !showRouterUnsupported
+            && !isSettingsOrUsage
+            && !_store.IsBridgedRepeaterActive
+            && !_store.WifiRelayMode.SupportsPage(currentPage);
+        var showOverlay = showRouterUnsupported || showRelayUnsupported;
+
+        _isShowingRelayUnsupported = showRelayUnsupported;
         UnsupportedRouterOverlay.Visibility = showOverlay ? Visibility.Visible : Visibility.Collapsed;
         ContentFrame.Visibility = showOverlay ? Visibility.Collapsed : Visibility.Visible;
 
         if (!showOverlay) return;
+
+        if (showRelayUnsupported)
+        {
+            var mode = _store.WifiRelayMode;
+            var feature = WifiRelayModeExtensions.FeatureNameForPage(currentPage);
+            UnsupportedIcon.Glyph = "\uE701";
+            UnsupportedTitleText.Text = $"Not Available in {mode.DisplayName()}";
+            UnsupportedDetailText.Text = mode.UnsupportedMessage(feature);
+            UnsupportedRetrySpinner.IsActive = false;
+            UnsupportedRetrySpinner.Visibility = Visibility.Collapsed;
+
+            var parentIp = _store.ParentGatewayIP;
+            if (!string.IsNullOrEmpty(parentIp))
+            {
+                UnsupportedRetryLabel.Text = $"Connect to Parent Router ({parentIp})";
+                UnsupportedRetryButton.IsEnabled = true;
+                UnsupportedRetryButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UnsupportedRetryButton.Visibility = Visibility.Collapsed;
+            }
+            return;
+        }
 
         UnsupportedIcon.Glyph = compat.Kind switch
         {
@@ -322,6 +357,8 @@ public sealed partial class MainWindow : Window
         };
 
         var busy = _store.IsCheckingCompatibility;
+        UnsupportedRetryLabel.Text = "Check Again";
+        UnsupportedRetryButton.Visibility = Visibility.Visible;
         UnsupportedRetryButton.IsEnabled = !busy;
         UnsupportedRetrySpinner.IsActive = busy;
         UnsupportedRetrySpinner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

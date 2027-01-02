@@ -265,67 +265,6 @@ public sealed class TendaRouterAdapter : IDisposable
         }, ct);
     }
 
-    // ==================== Remote Access ====================
-
-    public async Task<RemoteAccessSettings> FetchRemoteAccessAsync(CancellationToken ct = default)
-    {
-        var sysJson = await GetModulesAsync("/goform/getSysTools", "remoteWeb,lanCfg", ct);
-        using var sysDoc = JsonDocument.Parse(sysJson);
-        var root = sysDoc.RootElement;
-
-        var enabled = false;
-        var accessType = "any";
-        var customIP = string.Empty;
-        var port = 8080;
-        var lanIP = Host;
-        var lanMask = "255.255.255.0";
-
-        if (root.TryGetProperty("remoteWeb", out var rw))
-        {
-            enabled = GetStr(rw, "remoteWebEn").Equals("true", StringComparison.OrdinalIgnoreCase);
-            var rawType = GetStr(rw, "remoteWebType").Trim().ToLowerInvariant();
-            accessType = rawType == "specified" ? "specified" : "any";
-            customIP = GetStr(rw, "remoteWebIP").Trim();
-            if (int.TryParse(GetStr(rw, "remoteWebPort").Trim(), out var parsedPort) && parsedPort > 0)
-            {
-                port = parsedPort;
-            }
-        }
-        if (root.TryGetProperty("lanCfg", out var lan))
-        {
-            var l = GetStr(lan, "lanIP").Trim();
-            if (!string.IsNullOrEmpty(l)) lanIP = l;
-            var m = GetStr(lan, "lanMask").Trim();
-            if (!string.IsNullOrEmpty(m)) lanMask = m;
-        }
-
-        var wanIP = string.Empty;
-        try
-        {
-            var wanJson = await GetModulesAsync("/goform/getWAN", "wanBasicCfg", ct);
-            using var wanDoc = JsonDocument.Parse(wanJson);
-            if (wanDoc.RootElement.TryGetProperty("wanBasicCfg", out var wb))
-            {
-                wanIP = GetStr(wb, "wanIP").Trim();
-            }
-        }
-        catch { }
-
-        return new RemoteAccessSettings(enabled, accessType, customIP, port, wanIP, lanIP, lanMask);
-    }
-
-    public async Task SaveRemoteAccessAsync(RemoteAccessSettings settings, CancellationToken ct = default)
-    {
-        await PostFormAsync("/goform/setSysTools", new Dictionary<string, string>
-        {
-            ["module1"] = "remoteWeb",
-            ["remoteWebEn"] = settings.IsEnabled ? "true" : "false",
-            ["remoteWebType"] = settings.AccessType,
-            ["remoteWebIP"] = settings.AccessType == "specified" ? settings.CustomIP.Trim() : string.Empty,
-            ["remoteWebPort"] = settings.Port.ToString(CultureInfo.InvariantCulture)
-        }, ct);
-    }
-
     // ==================== Wireless ====================
 
     public async Task<WifiSettings> FetchWifiSettingsAsync(CancellationToken ct = default)
@@ -679,6 +618,11 @@ public sealed class TendaRouterAdapter : IDisposable
             throw new RouterQuickSetupRequiredException(redirectSetupUri);
         }
 
+        if (IsMaxAdminsResponse(response))
+        {
+            throw new InvalidOperationException($"4 administrators are currently logged in to {Host}. Close another Tenda Web tab or wait a few minutes.");
+        }
+
         if (response.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
         {
             if (allowAuthRetry && !string.IsNullOrEmpty(_password))
@@ -720,6 +664,11 @@ public sealed class TendaRouterAdapter : IDisposable
             throw new RouterQuickSetupRequiredException(setupUri);
         }
 
+        if (IsMaxAdminsResponse(response))
+        {
+            throw new InvalidOperationException($"4 administrators are currently logged in to {Host}. Close another Tenda Web tab or wait a few minutes.");
+        }
+
         if (response.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
         {
             if (allowAuthRetry && !string.IsNullOrEmpty(_password))
@@ -732,6 +681,29 @@ public sealed class TendaRouterAdapter : IDisposable
         }
 
         response.EnsureSuccessStatusCode();
+    }
+
+    private static bool IsMaxAdminsResponse(HttpResponseMessage response)
+    {
+        if (response.Headers.Location is { } location)
+        {
+            var loc = location.ToString();
+            if (loc.Contains("login.html?2", StringComparison.OrdinalIgnoreCase) ||
+                loc.Contains("login.html?3", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        if (response.RequestMessage?.RequestUri is { } uri)
+        {
+            var uriStr = uri.ToString();
+            if (uriStr.Contains("login.html?2", StringComparison.OrdinalIgnoreCase) ||
+                uriStr.Contains("login.html?3", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Uri? TryDetectQuickSetupUri(HttpResponseMessage response, string? body)

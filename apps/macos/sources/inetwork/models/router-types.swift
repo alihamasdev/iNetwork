@@ -243,34 +243,57 @@ struct PortForwardingSnapshot: Sendable, Equatable {
     let dhcpPool: DhcpPoolConfig
 }
 
-enum RemoteAccessMode: String, CaseIterable, Identifiable, Sendable {
-    case anyone = "any"
-    case custom = "specified"
+nonisolated enum WifiRelayMode: String, Sendable, Equatable {
+    case disabled
+    case wisp
+    case universalRepeater = "client+ap"
+    case ap
 
-    var id: String { rawValue }
+    init(rawRelayType: String) {
+        switch rawRelayType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "wisp":
+            self = .wisp
+        case "client+ap":
+            self = .universalRepeater
+        case "ap":
+            self = .ap
+        default:
+            self = .disabled
+        }
+    }
 
     var displayName: String {
         switch self {
-        case .anyone: "Anyone"
-        case .custom: "Custom"
+        case .disabled: "Router Mode"
+        case .wisp: "WISP Mode"
+        case .universalRepeater: "Universal Repeater Mode"
+        case .ap: "AP Mode"
         }
     }
-}
 
-struct RemoteAccessSettings: Sendable, Equatable {
-    var isEnabled: Bool
-    var accessType: RemoteAccessMode
-    var customIP: String
-    var port: Int
-    var lanIP: String
-    var lanMask: String
-    var wanIP: String
+    var locksWirelessChannel: Bool {
+        self == .wisp || self == .universalRepeater
+    }
+
+    func unsupportedMessage(for featureName: String) -> String {
+        switch self {
+        case .wisp:
+            return "This router is connected wirelessly using WISP mode instead of a WAN Ethernet cable, so wired Internet (WAN) settings are not used."
+        case .universalRepeater:
+            return "\(featureName) is disabled while this router is in Universal Repeater mode because DHCP, NAT, and QoS are handled by the parent router. Switch the repeater to WISP mode if you want to manage repeater clients independently."
+        case .ap:
+            return "\(featureName) is disabled while this router is in AP mode because routing, DHCP, and QoS are handled by the parent router. Switch to WISP mode if you want to manage clients independently."
+        case .disabled:
+            return ""
+        }
+    }
 }
 
 struct RouterManagementInfo: Sendable, Equatable {
     var firmwareVersion: String
     var autoMaintenanceEnabled: Bool
     var isRepeaterMode: Bool
+    var wifiRelayType: String = "disabled"
 }
 
 nonisolated enum InternetConnectionType: String, CaseIterable, Identifiable, Sendable {
@@ -462,6 +485,7 @@ enum RouterError: LocalizedError, Sendable {
     case quickSetupRequired(setupURL: URL)
     case authenticationRequired
     case authenticationFailed
+    case maxAdminsReached(host: String)
     case invalidResponse(endpoint: String)
     case saveFailed(action: String, reason: String)
 
@@ -477,6 +501,8 @@ enum RouterError: LocalizedError, Sendable {
             "Your router requires an admin password. Enter it in Router Settings → Connection to resume live monitoring."
         case .authenticationFailed:
             "The router rejected the admin password. Double-check your password in Router Settings and try again."
+        case .maxAdminsReached(let host):
+            "4 administrators are currently logged in to \(host). Close another Tenda Web tab or wait a few minutes."
         case .invalidResponse(let endpoint):
             "The router returned an unexpected response from \(endpoint). Check your Wi-Fi connection to \(AppConfig.defaultRouterHost) and try again."
         case .saveFailed(let action, let reason):

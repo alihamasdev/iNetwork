@@ -1,5 +1,40 @@
 import SwiftUI
 
+struct RelayModeUnsupportedView: View {
+    let featureName: String
+    let mode: WifiRelayMode
+    let parentGatewayIP: String?
+    let onConnectParent: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 36, weight: .regular))
+                .foregroundStyle(.secondary)
+
+            Text("Not Available in \(mode.displayName)")
+                .font(.system(size: 16, weight: .semibold))
+                .multilineTextAlignment(.center)
+
+            Text(mode.unsupportedMessage(for: featureName))
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let parentGatewayIP {
+                UI.Button("Connect to Parent Router (\(parentGatewayIP))", variant: .prominent) {
+                    onConnectParent()
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 struct UnsupportedRouterView: View {
     let compatibility: RouterCompatibility
     let isChecking: Bool

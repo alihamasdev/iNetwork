@@ -93,7 +93,6 @@ final class NetworkStore {
 
     var onStaticIPCountChange: (() -> Void)?
     var onPortForwardingCountChange: (() -> Void)?
-    var onRemoteAccessStateChange: (() -> Void)?
 
     private(set) var isWindowOpen: Bool = true
     private(set) var activeDestination: SidebarDestination = .status
@@ -106,11 +105,6 @@ final class NetworkStore {
     private(set) var staticIPReservations: [StaticIPReservation] = []
     private(set) var staticIPByMAC: [String: StaticIPReservation] = [:]
     private(set) var portForwardingRules: [PortForwardingRule] = []
-    private(set) var remoteAccessSettings: RemoteAccessSettings?
-    private(set) var isLoadingRemoteAccess: Bool = false
-    private(set) var isTogglingRemoteAccess: Bool = false
-    private(set) var isSavingRemoteAccess: Bool = false
-    var remoteAccessError: String?
     private(set) var dhcpPool: DhcpPoolConfig = .defaultTenda
     private(set) var liveSpeedHistory: [LiveSpeedPoint] = []
     private(set) var lastUpdatedAt: Date?
@@ -123,10 +117,22 @@ final class NetworkStore {
     private(set) var statusBanner: String?
     private(set) var compatibility: RouterCompatibility = .supportedTenda
     private(set) var isCheckingCompatibility: Bool = false
+    private(set) var wifiRelayMode: WifiRelayMode = .disabled
+    private(set) var isBridgedRepeaterActive: Bool = false
     let deviceUsageMonitor = DeviceUsageMonitor()
+
+    var parentGatewayIP: String? {
+        guard let detected = GatewayDiscoveryService.detectDefaultGateway(),
+              !detected.isEmpty,
+              detected != routerHost else {
+            return nil
+        }
+        return detected
+    }
 
     private var modelContext: ModelContext?
     private var tendaAdapter: TendaRouterAdapter
+    private let repeaterAdapter = TendaRouterAdapter(host: "tendawifi.com")
     private var statusPollingTask: Task<Void, Never>?
     private var qosPollingTask: Task<Void, Never>?
     private let pathMonitor = NWPathMonitor()
@@ -135,6 +141,7 @@ final class NetworkStore {
     private var hasCompletedInitialPoll = false
     private var hasVerifiedLoginPasswordState = false
     private var hasLoadedInitialStaticIPs = false
+    private var hasLoadedRelayMode = false
     private var wasDisconnected = false
     private var lastAutoRestoreAttempt: [String: Date] = [:]
     private struct OptimisticLimitOverride {
@@ -149,6 +156,16 @@ final class NetworkStore {
 
     var activeAdapter: any RouterAdapter {
         tendaAdapter
+    }
+
+    /// Adapter targeting the directly connected Wi-Fi device (the bridged repeater/AP at `tendawifi.com`
+    /// when detected in Universal Repeater / AP mode, otherwise the primary gateway router).
+    var localDeviceAdapter: any RouterAdapter {
+        isBridgedRepeaterActive ? repeaterAdapter : tendaAdapter
+    }
+
+    var localDeviceHost: String {
+        isBridgedRepeaterActive ? "tendawifi.com" : routerHost
     }
 
     init() {
@@ -260,6 +277,9 @@ final class NetworkStore {
         hasCompletedInitialPoll = false
         hasVerifiedLoginPasswordState = false
         hasLoadedInitialStaticIPs = false
+        hasLoadedRelayMode = false
+        wifiRelayMode = .disabled
+        isBridgedRepeaterActive = false
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
         staticIPReservations.removeAll()
@@ -371,6 +391,9 @@ final class NetworkStore {
         didAutoOpenQuickSetupForURL = nil
         hasCompletedInitialPoll = false
         hasLoadedInitialStaticIPs = false
+        hasLoadedRelayMode = false
+        wifiRelayMode = .disabled
+        isBridgedRepeaterActive = false
         previousOnlineMACs.removeAll()
         liveDevicesByMAC.removeAll()
         staticIPReservations.removeAll()
@@ -457,8 +480,37 @@ final class NetworkStore {
     }
 
     func startPolling() {
+        if !hasLoadedRelayMode && compatibility == .supportedTenda {
+            Task { await refreshWifiRelayModeIfNeeded() }
+        }
         startStatusPolling()
         startQosPolling()
+    }
+
+    func refreshWifiRelayModeIfNeeded() async {
+        guard compatibility == .supportedTenda else { return }
+        guard let info = try? await activeAdapter.fetchRouterManagementInfo() else { return }
+
+        let primaryMode = WifiRelayMode(rawRelayType: info.wifiRelayType)
+        if primaryMode == .disabled {
+            let repeaterPwd = KeychainService.loadPassword(account: "tendawifi.com")
+            await repeaterAdapter.configure(host: "tendawifi.com", password: repeaterPwd)
+            if let repeaterInfo = try? await repeaterAdapter.fetchRouterManagementInfo() {
+                let repeaterMode = WifiRelayMode(rawRelayType: repeaterInfo.wifiRelayType)
+                if repeaterMode == .universalRepeater || repeaterMode == .ap {
+                    wifiRelayMode = repeaterMode
+                    isBridgedRepeaterActive = true
+                    hasLoadedRelayMode = true
+                    return
+                }
+            }
+            wifiRelayMode = .disabled
+            isBridgedRepeaterActive = false
+        } else {
+            wifiRelayMode = primaryMode
+            isBridgedRepeaterActive = false
+        }
+        hasLoadedRelayMode = true
     }
 
     /// Live Refresh for `/goform/getStatus`: runs whenever the window is open and router is supported.
@@ -602,80 +654,6 @@ final class NetworkStore {
 
         if previousCount != snapshot.reservations.count {
             onStaticIPCountChange?()
-        }
-    }
-
-    func loadRemoteAccessSettings() async {
-        syncDetectedGatewayIfAuto()
-        guard compatibility == .supportedTenda else { return }
-        guard !isLoadingRemoteAccess else { return }
-        isLoadingRemoteAccess = true
-        remoteAccessError = nil
-        onRemoteAccessStateChange?()
-        defer {
-            isLoadingRemoteAccess = false
-            onRemoteAccessStateChange?()
-        }
-
-        do {
-            remoteAccessSettings = try await activeAdapter.fetchRemoteAccessSettings()
-        } catch {
-            if !(error is CancellationError) {
-                if let urlError = error as? URLError, urlError.code == .cancelled { return }
-                remoteAccessError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            }
-        }
-    }
-
-    func toggleRemoteAccess(isEnabled: Bool) async {
-        guard let previous = remoteAccessSettings else { return }
-
-        var updated = previous
-        updated.isEnabled = isEnabled
-        if isEnabled && updated.accessType == .custom && updated.customIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            updated.accessType = .anyone
-        }
-
-        // Optimistic update: reflect the new toggle state immediately without showing Save loading state.
-        isTogglingRemoteAccess = true
-        remoteAccessError = nil
-        remoteAccessSettings = updated
-        onRemoteAccessStateChange?()
-        defer {
-            isTogglingRemoteAccess = false
-            onRemoteAccessStateChange?()
-        }
-
-        do {
-            try await activeAdapter.updateRemoteAccessSettings(updated)
-        } catch {
-            // Roll back only if no newer optimistic state replaced this request.
-            if remoteAccessSettings == updated {
-                remoteAccessSettings = previous
-            }
-            remoteAccessError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-    }
-
-    func saveRemoteAccessSettings(_ updated: RemoteAccessSettings) async -> Bool {
-        guard !isSavingRemoteAccess else { return false }
-        let previous = remoteAccessSettings
-        isSavingRemoteAccess = true
-        remoteAccessError = nil
-        onRemoteAccessStateChange?()
-        defer {
-            isSavingRemoteAccess = false
-            onRemoteAccessStateChange?()
-        }
-
-        do {
-            try await activeAdapter.updateRemoteAccessSettings(updated)
-            remoteAccessSettings = updated
-            return true
-        } catch {
-            remoteAccessSettings = previous
-            remoteAccessError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            return false
         }
     }
 
@@ -1255,8 +1233,8 @@ final class NetworkStore {
     }
 
     func rebootRouter() async throws {
-        try await activeAdapter.rebootRouter()
-        recordEvent(type: .routerRebooted, message: "Triggered router reboot at \(routerHost).")
+        try await localDeviceAdapter.rebootRouter()
+        recordEvent(type: .routerRebooted, message: "Triggered router reboot at \(localDeviceHost).")
         flashBanner("Router reboot command sent. Reconnecting automatically…")
     }
 

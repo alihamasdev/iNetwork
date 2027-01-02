@@ -534,60 +534,6 @@ actor TendaRouterAdapter: RouterAdapter {
         }
     }
 
-    func fetchRemoteAccessSettings() async throws -> RemoteAccessSettings {
-        let sysData = try await performGET(
-            path: "/goform/getSysTools",
-            modules: "remoteWeb,lanCfg"
-        )
-        guard let sysPayload = try? decoder.decode(TendaRemoteWebResponse.self, from: sysData) else {
-            throw RouterError.invalidResponse(endpoint: "getSysTools")
-        }
-
-        var wanIP = ""
-        if let wanData = try? await performGET(path: "/goform/getWAN", modules: "wanBasicCfg"),
-           let wanPayload = try? decoder.decode(TendaWanResponse.self, from: wanData) {
-            wanIP = (wanPayload.wanBasicCfg?.wanIP ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        let remote = sysPayload.remoteWeb
-        let isEnabled = (remote?.remoteWebEn ?? "false").lowercased() == "true"
-        let accessType = RemoteAccessMode(rawValue: (remote?.remoteWebType ?? "any").lowercased()) ?? .anyone
-        let customIP = (remote?.remoteWebIP ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let port = Int((remote?.remoteWebPort ?? "8080").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 8080
-
-        return RemoteAccessSettings(
-            isEnabled: isEnabled,
-            accessType: accessType,
-            customIP: customIP,
-            port: port,
-            lanIP: sysPayload.lanCfg?.lanIP ?? host,
-            lanMask: sysPayload.lanCfg?.lanMask ?? "255.255.255.0",
-            wanIP: wanIP
-        )
-    }
-
-    func updateRemoteAccessSettings(_ settings: RemoteAccessSettings) async throws {
-        let trimmedIP = settings.accessType == .custom
-            ? settings.customIP.trimmingCharacters(in: .whitespacesAndNewlines)
-            : ""
-
-        let responseData = try await performPOST(
-            path: "/goform/setSysTools",
-            fields: [
-                ("module1", "remoteWeb"),
-                ("remoteWebEn", settings.isEnabled ? "true" : "false"),
-                ("remoteWebType", settings.accessType.rawValue),
-                ("remoteWebIP", trimmedIP),
-                ("remoteWebPort", String(settings.port))
-            ]
-        )
-
-        if let text = String(data: responseData, encoding: .utf8),
-           text.contains("errCode") && !text.contains("\"errCode\":\"0\"") && !text.contains("\"errCode\":0") && !text.contains("100") {
-            throw RouterError.saveFailed(action: "update remote access settings", reason: "router returned \(text.prefix(80))")
-        }
-    }
-
     func fetchRouterManagementInfo() async throws -> RouterManagementInfo {
         let data = try await performGET(
             path: "/goform/getSysTools",
@@ -605,7 +551,8 @@ actor TendaRouterAdapter: RouterAdapter {
         return RouterManagementInfo(
             firmwareVersion: version.isEmpty ? "Unknown" : version,
             autoMaintenanceEnabled: autoMaint,
-            isRepeaterMode: isRepeater
+            isRepeaterMode: isRepeater,
+            wifiRelayType: relayType
         )
     }
 
@@ -745,6 +692,10 @@ actor TendaRouterAdapter: RouterAdapter {
             throw RouterError.quickSetupRequired(setupURL: setupURL)
         }
 
+        if isMaxAdminsResponse(response) {
+            throw RouterError.maxAdminsReached(host: host)
+        }
+
         if let http = response as? HTTPURLResponse, (http.statusCode == 302 || http.statusCode == 401) {
             if retryAuth, let pwd = password, !pwd.isEmpty {
                 try await authenticateIfNeeded()
@@ -793,6 +744,10 @@ actor TendaRouterAdapter: RouterAdapter {
             throw RouterError.quickSetupRequired(setupURL: setupURL)
         }
 
+        if isMaxAdminsResponse(response) {
+            throw RouterError.maxAdminsReached(host: host)
+        }
+
         if let http = response as? HTTPURLResponse, http.statusCode == 401 {
             if retryAuth, let pwd = password, !pwd.isEmpty {
                 try await authenticateIfNeeded()
@@ -802,6 +757,19 @@ actor TendaRouterAdapter: RouterAdapter {
         }
 
         return data
+    }
+
+    private func isMaxAdminsResponse(_ response: URLResponse) -> Bool {
+        if let finalURL = response.url?.absoluteString.lowercased(),
+           finalURL.contains("login.html?2") || finalURL.contains("login.html?3") {
+            return true
+        }
+        if let http = response as? HTTPURLResponse,
+           let location = http.value(forHTTPHeaderField: "Location")?.lowercased(),
+           location.contains("login.html?2") || location.contains("login.html?3") {
+            return true
+        }
+        return false
     }
 
     private func performRawGET(path: String, retryAuth: Bool = true) async throws -> Data {
@@ -829,6 +797,10 @@ actor TendaRouterAdapter: RouterAdapter {
 
         if let setupURL = quickSetupURL(from: response, data: data, base: base) {
             throw RouterError.quickSetupRequired(setupURL: setupURL)
+        }
+
+        if isMaxAdminsResponse(response) {
+            throw RouterError.maxAdminsReached(host: host)
         }
 
         if let http = response as? HTTPURLResponse, (http.statusCode == 302 || http.statusCode == 401) {
@@ -1177,18 +1149,6 @@ nonisolated private struct TendaLoginAuthResponse: Decodable {
 
 nonisolated private struct TendaLoginAuth: Decodable {
     let hasLoginPwd: String?
-}
-
-nonisolated private struct TendaRemoteWebResponse: Decodable {
-    let remoteWeb: TendaRemoteWeb?
-    let lanCfg: TendaLanCfg?
-}
-
-nonisolated private struct TendaRemoteWeb: Decodable {
-    let remoteWebEn: String?
-    let remoteWebType: String?
-    let remoteWebIP: String?
-    let remoteWebPort: String?
 }
 
 nonisolated private struct TendaSoftwareResponse: Decodable {

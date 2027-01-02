@@ -13,7 +13,7 @@ struct WifiSettingsView: View {
     @State private var showConfirmAlert = false
 
     private let securityOptions: [(title: String, value: String)] = [
-        ("WPA/WPA2-PSK Mixed (Recommended)", "wpa&wpa2"),
+        ("WPA/WPA2-PSK Mixed", "wpa&wpa2"),
         ("WPA2-PSK", "wpa2-psk"),
         ("WPA-PSK", "wpa-psk"),
         ("None (Open)", "none")
@@ -110,12 +110,14 @@ struct WifiSettingsView: View {
                     }
 
                     Section("Wireless Parameters") {
-                        UI.SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
-                            UI.Select("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
-                        }
+                        if !store.wifiRelayMode.locksWirelessChannel {
+                            UI.SettingsRow("Channel", detail: "Currently active on Channel \(current.currentChannel).") {
+                                UI.Select("Channel", options: channelOptions, selection: binding(\.channel, default: current.channel))
+                            }
 
-                        UI.SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
-                            UI.Select("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
+                            UI.SettingsRow("Channel Bandwidth", detail: "Currently active at \(current.currentBandwidth) MHz.") {
+                                UI.Select("Channel Bandwidth", options: bandwidthOptions, selection: binding(\.bandwidth, default: current.bandwidth))
+                            }
                         }
 
                         UI.SettingsRow("Transmit Power") {
@@ -210,7 +212,7 @@ struct WifiSettingsView: View {
         errorMessage = nil
         clearSuccess()
         do {
-            let loaded = try await store.activeAdapter.fetchWifiSettings()
+            let loaded = try await store.localDeviceAdapter.fetchWifiSettings()
             settings = loaded
             originalSettings = loaded
         } catch {
@@ -225,7 +227,7 @@ struct WifiSettingsView: View {
         errorMessage = nil
         clearSuccess()
         do {
-            try await store.activeAdapter.updateWifiSettings(current)
+            try await store.localDeviceAdapter.updateWifiSettings(current)
             originalSettings = current
             showSuccess("Wireless settings updated on your router.")
             await store.refreshNow()

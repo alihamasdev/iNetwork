@@ -63,11 +63,6 @@
                         <FontIcon Glyph="&#xE8AB;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="RemoteAccessNavItem" Content="Remote Access" Tag="remote" Margin="12,2,1,2">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE704;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
 
                 <NavigationViewItemSeparator />
 
@@ -140,7 +135,7 @@
                                     Height="14"
                                     IsActive="False"
                                     Visibility="Collapsed" />
-                                <TextBlock Text="Check Again" />
+                                <TextBlock x:Name="UnsupportedRetryLabel" Text="Check Again" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
