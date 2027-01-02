@@ -143,7 +143,7 @@ final class NetworkStore {
         let token: UUID
     }
     private var pendingLimitOverrides: [String: OptimisticLimitOverride] = [:]
-    private var currentGatewayMAC: String?
+    private(set) var currentGatewayMAC: String?
     private var isCurrentGatewayVerifiedSupported = false
     private var consecutiveFailureCount = 0
 
@@ -580,6 +580,26 @@ final class NetworkStore {
         staticIPReservations = snapshot.reservations
         staticIPByMAC = Dictionary(uniqueKeysWithValues: snapshot.reservations.map { ($0.macAddress, $0) })
         hasLoadedInitialStaticIPs = true
+
+        if let context = modelContext,
+           let activeGateway = currentGatewayMAC ?? RouterFingerprintService.lookupGatewayMAC(for: routerHost),
+           !snapshot.reservations.isEmpty {
+            if currentGatewayMAC == nil {
+                currentGatewayMAC = activeGateway
+            }
+            let reservedMACs = Set(snapshot.reservations.map(\.macAddress))
+            let existing = (try? context.fetch(FetchDescriptor<KnownDevice>())) ?? []
+            var modified = false
+            for known in existing where reservedMACs.contains(known.macAddress) {
+                if known.addGatewayMAC(activeGateway) {
+                    modified = true
+                }
+            }
+            if modified {
+                try? context.save()
+            }
+        }
+
         if previousCount != snapshot.reservations.count {
             onStaticIPCountChange?()
         }
@@ -850,8 +870,19 @@ final class NetworkStore {
     private func reconcileQosWithDatabase(_ snapshot: RouterQosSnapshot) {
         guard let context = modelContext else { return }
 
+        let activeGatewayMAC = currentGatewayMAC ?? RouterFingerprintService.lookupGatewayMAC(for: routerHost)
+        if currentGatewayMAC == nil, let activeGatewayMAC {
+            currentGatewayMAC = activeGatewayMAC
+        }
+
         let existingDevices = (try? context.fetch(FetchDescriptor<KnownDevice>())) ?? []
-        let shouldNotifyNewDevices = hasCompletedInitialPoll || !existingDevices.isEmpty
+        let scopedExistingCount: Int
+        if let activeGatewayMAC {
+            scopedExistingCount = existingDevices.filter { $0.belongsTo(gatewayMAC: activeGatewayMAC) }.count
+        } else {
+            scopedExistingCount = existingDevices.count
+        }
+        let shouldNotifyNewDevices = hasCompletedInitialPoll || scopedExistingCount > 0
         var byMAC: [String: KnownDevice] = Dictionary(uniqueKeysWithValues: existingDevices.map { ($0.macAddress, $0) })
 
         let allLive = snapshot.onlineDevices + snapshot.blockedDevices
@@ -859,8 +890,11 @@ final class NetworkStore {
         let currentBlockedMACs = Set(snapshot.blockedDevices.map(\.macAddress))
         let claimedOnlineIPs = Set(snapshot.onlineDevices.map(\.ipAddress).filter { !$0.isEmpty })
 
-        // Sync authoritative router blacklist state & clear stale duplicate IPs on offline devices
+        // Sync authoritative router blacklist state & clear stale duplicate IPs only for devices on this router
         for known in existingDevices {
+            if let activeGatewayMAC, !known.belongsTo(gatewayMAC: activeGatewayMAC) {
+                continue
+            }
             known.isBlocked = currentBlockedMACs.contains(known.macAddress)
             if !currentOnlineMACs.contains(known.macAddress) && claimedOnlineIPs.contains(known.lastIPAddress) {
                 known.lastIPAddress = ""
@@ -872,6 +906,8 @@ final class NetworkStore {
             let vendor = OuiVendorService.shared.lookupVendor(mac: mac)
 
             if let known = byMAC[mac] {
+                known.addGatewayMAC(activeGatewayMAC)
+                known.isBlocked = currentBlockedMACs.contains(mac)
                 known.lastSeenAt = snapshot.fetchedAt
                 if !live.ipAddress.isEmpty {
                     known.lastIPAddress = live.ipAddress
@@ -930,7 +966,8 @@ final class NetworkStore {
                     savedUploadLimitKBps: live.uploadLimitKBps,
                     isBlocked: live.isBlocked,
                     firstSeenAt: snapshot.fetchedAt,
-                    lastSeenAt: snapshot.fetchedAt
+                    lastSeenAt: snapshot.fetchedAt,
+                    routerGatewayMAC: activeGatewayMAC
                 )
                 context.insert(newKnown)
                 byMAC[mac] = newKnown
@@ -1120,7 +1157,14 @@ final class NetworkStore {
         guard let context = modelContext else { return }
         let mac = device.macAddress
         lastAutoRestoreAttempt.removeValue(forKey: mac)
-        context.delete(device)
+        if let activeGateway = currentGatewayMAC {
+            device.removeGatewayMAC(activeGateway)
+            if device.routerGatewayMACs.isEmpty {
+                context.delete(device)
+            }
+        } else {
+            context.delete(device)
+        }
         try? context.save()
     }
 
@@ -1377,7 +1421,16 @@ final class NetworkStore {
     }
 
     func mergedDevices(from knownDevices: [KnownDevice]) -> [MergedDevice] {
-        knownDevices.map { known in
+        let filtered: [KnownDevice]
+        if let activeGateway = currentGatewayMAC, !activeGateway.isEmpty {
+            filtered = knownDevices.filter { known in
+                known.belongsTo(gatewayMAC: activeGateway) || liveDevicesByMAC[known.macAddress] != nil
+            }
+        } else {
+            filtered = knownDevices
+        }
+
+        return filtered.map { known in
             MergedDevice(
                 macAddress: known.macAddress,
                 known: known,

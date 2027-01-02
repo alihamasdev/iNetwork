@@ -40,9 +40,9 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Security Mode" FontSize="14" VerticalAlignment="Center" />
-                            <ComboBox x:Name="SecurityCombo" Grid.Column="1" Width="240" VerticalAlignment="Center" SelectionChanged="SecurityCombo_SelectionChanged">
-                                <ComboBoxItem Content="WPA2-PSK (Recommended)" Tag="wpa2-psk" />
-                                <ComboBoxItem Content="WPA/WPA2-PSK" Tag="wpawpa2-psk" />
+                            <ComboBox x:Name="SecurityCombo" Grid.Column="1" Width="260" VerticalAlignment="Center" SelectionChanged="SecurityCombo_SelectionChanged">
+                                <ComboBoxItem Content="WPA/WPA2-PSK Mixed (Recommended)" Tag="wpa&amp;wpa2" />
+                                <ComboBoxItem Content="WPA2-PSK" Tag="wpa2-psk" />
                                 <ComboBoxItem Content="WPA-PSK" Tag="wpa-psk" />
                                 <ComboBoxItem Content="None (Open)" Tag="none" />
                             </ComboBox>

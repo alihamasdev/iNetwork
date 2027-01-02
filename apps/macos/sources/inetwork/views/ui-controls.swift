@@ -737,6 +737,7 @@ enum UI {
         let activeColumn: Column
         let direction: UI.SortDirection
         var alignment: Alignment = .center
+        var defaultDirection: UI.SortDirection = .ascending
         let onSelect: (Column, UI.SortDirection) -> Void
 
         @State private var hovering = false
@@ -746,51 +747,39 @@ enum UI {
         }
 
         var body: some View {
-            Menu {
-                Picker("", selection: Binding<UI.SortDirection?>(
-                    get: { isActive ? direction : nil },
-                    set: { picked in
-                        if let picked {
-                            onSelect(column, picked)
-                        }
-                    }
-                )) {
-                    ForEach(UI.SortDirection.allCases, id: \.self) { option in
-                        Text(option.rawValue)
-                            .tag(Optional(option))
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                HStack(spacing: 4) {
-                    Text(title)
-                        .lineLimit(1)
-
+            Text(title)
+                .lineLimit(1)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .overlay(alignment: .trailing) {
                     if isActive {
                         Image(systemName: direction.chevronSymbol)
                             .font(.system(size: 8.5, weight: .semibold))
                             .foregroundStyle(.secondary)
+                            .frame(width: 9)
+                            .offset(x: 8)
                     }
                 }
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 3)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(Color.primary.opacity(hovering ? 0.06 : 0))
+                        .padding(.trailing, isActive ? -13 : 0)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .fixedSize()
-            .frame(maxWidth: .infinity, alignment: alignment)
-            .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .help("Click to sort by \(title)")
+                .onTapGesture {
+                    let nextDirection: UI.SortDirection = isActive
+                        ? (direction == .ascending ? .descending : .ascending)
+                        : defaultDirection
+                    onSelect(column, nextDirection)
+                }
+                .accessibilityAddTraits(.isButton)
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: alignment)
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .help(isActive ? "Click to reverse sort order" : "Click to sort by \(title)")
         }
     }
 

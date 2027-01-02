@@ -57,14 +57,19 @@ enum INetworkEntryPoint {
             return
         }
 
+        let gatewayMAC = RouterFingerprintService.lookupGatewayMAC(for: gateway)
         let savedPassword = KeychainService.loadPassword(account: gateway)
         let adapter = TendaRouterAdapter(host: gateway, password: savedPassword)
 
         if let snapshot = try? await adapter.fetchQos() {
             let existing = (try? context.fetch(FetchDescriptor<KnownDevice>())) ?? []
-            let knownMACs = Set(existing.map(\.macAddress))
+            let byMAC = Dictionary(uniqueKeysWithValues: existing.map { ($0.macAddress, $0) })
 
-            for live in snapshot.onlineDevices where !knownMACs.contains(live.macAddress) {
+            for live in snapshot.onlineDevices {
+                if let known = byMAC[live.macAddress] {
+                    known.addGatewayMAC(gatewayMAC)
+                    continue
+                }
                 let vendor = OuiVendorService.shared.lookupVendor(mac: live.macAddress)
                 let model = OuiVendorService.shared.inferModel(
                     hostname: live.routerHostname,
@@ -89,7 +94,8 @@ enum INetworkEntryPoint {
                     savedUploadLimitKBps: live.uploadLimitKBps,
                     isBlocked: live.isBlocked,
                     firstSeenAt: snapshot.fetchedAt,
-                    lastSeenAt: snapshot.fetchedAt
+                    lastSeenAt: snapshot.fetchedAt,
+                    routerGatewayMAC: gatewayMAC
                 )
                 context.insert(newDevice)
 

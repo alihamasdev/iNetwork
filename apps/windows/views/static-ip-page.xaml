@@ -50,7 +50,7 @@
                         </StackPanel>
 
                         <StackPanel x:Name="TablePanel">
-                            <Grid Padding="16,12" ColumnSpacing="8">
+                            <Grid x:Name="HeaderGrid" Padding="16,10" ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" MinWidth="160" />
                                     <ColumnDefinition Width="140" />
@@ -58,10 +58,6 @@
                                     <ColumnDefinition Width="100" />
                                     <ColumnDefinition Width="88" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Device" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="1" Text="Static IP" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="MAC Address" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Grid.Column="3" Text="Status" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
                             </Grid>
                             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
                             <StackPanel x:Name="RowsPanel" />

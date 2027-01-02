@@ -12,8 +12,25 @@ struct DashboardView: View {
         store.overview.isConnected && store.connectionError == nil
     }
 
-    private var internetReachable: Bool {
-        routerReachable && store.overview.hasInternet
+    private var internetTone: InternetConnectionStatus.Tone {
+        guard routerReachable else { return .error }
+        return store.overview.internetStatus.tone
+    }
+
+    private var internetToneColor: Color {
+        switch internetTone {
+        case .connected: .green
+        case .connecting: .blue
+        case .error: .red
+        }
+    }
+
+    private var internetConnectorSymbol: String {
+        switch internetTone {
+        case .connected: "checkmark.circle.fill"
+        case .connecting: "ellipsis.circle.fill"
+        case .error: "xmark.circle.fill"
+        }
     }
 
     var body: some View {
@@ -31,30 +48,37 @@ struct DashboardView: View {
                         topologyNode(
                             symbol: "laptopcomputer.and.iphone",
                             title: "Devices",
-                            isHealthy: true
+                            color: .green
                         )
 
-                        topologyConnector(isHealthy: routerReachable)
+                        topologyConnector(
+                            color: routerReachable ? .green : .red,
+                            symbol: routerReachable ? "checkmark.circle.fill" : "xmark.circle.fill"
+                        )
 
                         topologyNode(
                             symbol: "wifi.router",
                             title: "Router",
-                            isHealthy: routerReachable
+                            color: routerReachable ? .green : .red
                         )
 
-                        topologyConnector(isHealthy: internetReachable)
+                        topologyConnector(
+                            color: internetToneColor,
+                            symbol: internetConnectorSymbol
+                        )
 
                         topologyNode(
                             symbol: "globe",
                             title: "Internet",
-                            isHealthy: internetReachable
+                            color: internetToneColor
                         )
                     }
                     .padding(.top, 2)
 
                     Text(connectionStatusText)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(internetReachable ? Color.green : Color.red)
+                        .foregroundStyle(internetToneColor)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
                 .padding(.vertical, 6)
@@ -107,21 +131,18 @@ struct DashboardView: View {
         if !routerReachable {
             return "Cannot reach your router at \(store.routerHost)"
         }
-        if !internetReachable {
-            return "Router is reachable, but internet connection is down"
-        }
-        return "You can access the internet"
+        return store.overview.internetStatus.message
     }
 
-    private func topologyNode(symbol: String, title: String, isHealthy: Bool) -> some View {
+    private func topologyNode(symbol: String, title: String, color: Color) -> some View {
         VStack(spacing: 7) {
             ZStack {
                 Circle()
-                    .fill((isHealthy ? Color.green : Color.red).opacity(0.14))
+                    .fill(color.opacity(0.14))
                     .frame(width: 44, height: 44)
                 Image(systemName: symbol)
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(isHealthy ? Color.green : Color.red)
+                    .foregroundStyle(color)
             }
             Text(title)
                 .font(.system(size: 13, weight: .medium))
@@ -130,16 +151,16 @@ struct DashboardView: View {
         .frame(width: 110)
     }
 
-    private func topologyConnector(isHealthy: Bool) -> some View {
+    private func topologyConnector(color: Color, symbol: String) -> some View {
         HStack(spacing: 4) {
             Rectangle()
-                .fill((isHealthy ? Color.green : Color.red).opacity(0.5))
+                .fill(color.opacity(0.5))
                 .frame(height: 2)
-            Image(systemName: isHealthy ? "checkmark.circle.fill" : "xmark.circle.fill")
+            Image(systemName: symbol)
                 .font(.system(size: 12))
-                .foregroundStyle(isHealthy ? Color.green : Color.red)
+                .foregroundStyle(color)
             Rectangle()
-                .fill((isHealthy ? Color.green : Color.red).opacity(0.5))
+                .fill(color.opacity(0.5))
                 .frame(height: 2)
         }
         .padding(.bottom, 22)

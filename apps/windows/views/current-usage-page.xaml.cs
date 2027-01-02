@@ -1,3 +1,4 @@
+using INetwork.Controls;
 using INetwork.Models;
 using INetwork.Services;
 using Microsoft.UI;
@@ -89,55 +90,25 @@ public sealed partial class CurrentUsagePage : Page
 
     private void AddHeaderButton(string title, SortColumn column, int gridColumn, HorizontalAlignment alignment)
     {
-        var isActive = _sortColumn == column;
-        var panel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            HorizontalAlignment = alignment
-        };
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = title,
-            FontSize = 12,
-            FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
-            Foreground = (Brush)Application.Current.Resources[isActive ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"]
-        });
-
-        if (isActive)
-        {
-            panel.Children.Add(new FontIcon
+        var btn = SortHeaderHelper.Create(
+            title,
+            isActive: _sortColumn == column,
+            sortAscending: _sortAscending,
+            alignment: alignment,
+            onClick: () =>
             {
-                Glyph = _sortAscending ? "\uE70E" : "\uE70D",
-                FontSize = 9,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+                if (_sortColumn == column)
+                {
+                    _sortAscending = !_sortAscending;
+                }
+                else
+                {
+                    _sortColumn = column;
+                    _sortAscending = column == SortColumn.Name;
+                }
+                BuildHeader();
+                RefreshUi();
             });
-        }
-
-        var btn = new Button
-        {
-            Content = panel,
-            Background = new SolidColorBrush(Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(4, 2, 4, 2),
-            HorizontalAlignment = alignment
-        };
-        btn.Click += (_, _) =>
-        {
-            if (_sortColumn == column)
-            {
-                _sortAscending = !_sortAscending;
-            }
-            else
-            {
-                _sortColumn = column;
-                _sortAscending = column == SortColumn.Name;
-            }
-            BuildHeader();
-            RefreshUi();
-        };
 
         Grid.SetColumn(btn, gridColumn);
         HeaderGrid.Children.Add(btn);

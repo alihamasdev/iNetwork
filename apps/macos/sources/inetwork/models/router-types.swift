@@ -92,6 +92,11 @@ struct RouterOverview: Sendable, Equatable {
     let totalUploadKBps: Double
     let isConnected: Bool
     let hasInternet: Bool
+    let wanConnectStatus: String
+
+    var internetStatus: InternetConnectionStatus {
+        InternetConnectionStatus(statusCode: wanConnectStatus)
+    }
 
     static let empty = RouterOverview(
         onlineCount: 0,
@@ -99,7 +104,8 @@ struct RouterOverview: Sendable, Equatable {
         totalDownloadKBps: 0,
         totalUploadKBps: 0,
         isConnected: false,
-        hasInternet: false
+        hasInternet: false,
+        wanConnectStatus: ""
     )
 }
 
@@ -345,10 +351,16 @@ struct InternetProfileConfig: Sendable, Equatable {
     var staticIP: InternetManualIPSettings = .init()
 }
 
-struct InternetConnectionStatus: Sendable, Equatable {
+nonisolated struct InternetConnectionStatus: Sendable, Equatable {
     let statusCode: String
     let lanWanIPConflict: Bool
     let newLanIP: String
+
+    init(statusCode: String, lanWanIPConflict: Bool = false, newLanIP: String = "") {
+        self.statusCode = statusCode
+        self.lanWanIPConflict = lanWanIPConflict
+        self.newLanIP = newLanIP
+    }
 
     enum Tone: Sendable, Equatable {
         case connected

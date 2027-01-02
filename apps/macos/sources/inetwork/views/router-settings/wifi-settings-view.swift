@@ -13,8 +13,9 @@ struct WifiSettingsView: View {
     @State private var showConfirmAlert = false
 
     private let securityOptions: [(title: String, value: String)] = [
+        ("WPA/WPA2-PSK Mixed (Recommended)", "wpa&wpa2"),
         ("WPA2-PSK", "wpa2-psk"),
-        ("WPA/WPA2-PSK", "wpawpa2-psk"),
+        ("WPA-PSK", "wpa-psk"),
         ("None (Open)", "none")
     ]
 

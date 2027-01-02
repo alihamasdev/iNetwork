@@ -41,7 +41,7 @@ Verified against live `http://192.168.0.1` (`Server: GoAhead-Webs`, `HTTP/1.0`, 
 
 - **No WebSockets / Push:** `GoAhead-Webs` is an embedded HTTP/1.0 server without WebSocket or SSE support, so live speeds use HTTP polling while the window is active.
 - **Firmware JSON typo:** `/goform/getStatus` returns literal key `deviceStastics` (missing `i`).
-- **Internet connectivity bit:** `internetStatus.wanConnectStatus` character at index 2 (`== "1"`) indicates live internet connectivity (matches Tenda `status.js`).
+- **Internet connectivity & status messages:** `internetStatus.wanConnectStatus` character at index 1 (`"3"` = connected, `"2"` = connecting, else error) and the 4-digit message code at indices `3..<7` map directly to Tenda Web's `statusMsg` table in `js/libs/common.js` (used on both **Status** and **Internet** pages).
 - **Slimmed status payload:** Requesting only `internetStatus,deviceStatistics` shrinks `/goform/getStatus` from ~898 B to ~276 B (~69% reduction).
 - **Unlimited speed sentinel:** Firmware returns `4931584.00` for unlimited; writes expect `38528` KB/s.
 - **Hardware limits:** Max **10** blocked devices, max **20** static IP reservations, max **16** port forwarding rules.

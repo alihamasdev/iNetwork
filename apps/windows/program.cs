@@ -146,14 +146,24 @@ public static class Program
         }
 
         var existing = DeviceStore.Load();
-        var shouldNotify = existing.Count > 0;
-        var knownMacs = new HashSet<string>(existing.Select(d => d.MacAddress), StringComparer.OrdinalIgnoreCase);
+        var scopedCount = string.IsNullOrWhiteSpace(gatewayMac)
+            ? existing.Count
+            : existing.Count(d => d.BelongsToGateway(gatewayMac));
+        var shouldNotify = scopedCount > 0;
+        var byMac = existing.ToDictionary(d => d.MacAddress, StringComparer.OrdinalIgnoreCase);
         var dirty = false;
         var sentNotification = false;
 
         foreach (var live in snapshot.OnlineDevices)
         {
-            if (knownMacs.Contains(live.MacAddress)) continue;
+            if (byMac.TryGetValue(live.MacAddress, out var existingDev))
+            {
+                if (existingDev.AddGatewayMac(gatewayMac))
+                {
+                    dirty = true;
+                }
+                continue;
+            }
 
             var vendor = OuiVendorService.Shared.LookupVendor(live.MacAddress);
             var model = OuiVendorService.Shared.InferModel(live.RouterHostname, vendor, live.IsThisDevice);
@@ -175,9 +185,10 @@ public static class Program
                 FirstSeenAt = snapshot.FetchedAt,
                 LastSeenAt = snapshot.FetchedAt
             };
+            newDevice.AddGatewayMac(gatewayMac);
 
             existing.Add(newDevice);
-            knownMacs.Add(live.MacAddress);
+            byMac[newDevice.MacAddress] = newDevice;
             dirty = true;
 
             if (shouldNotify && !newDevice.IsTrusted)

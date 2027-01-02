@@ -57,7 +57,7 @@ public sealed class TendaRouterAdapter : IDisposable
 
         var stats = payload.DeviceStastics;
         var wanStatus = payload.InternetStatus?.WanConnectStatus ?? string.Empty;
-        var hasInternet = wanStatus.Length >= 3 && wanStatus[2] == '1';
+        var internetStatus = new InternetConnectionStatus(wanStatus);
 
         _ = int.TryParse(stats?.StatusOnlineNumber, NumberStyles.Integer, CultureInfo.InvariantCulture, out var onlineCount);
         _ = int.TryParse(stats?.StatusBlackNum, NumberStyles.Integer, CultureInfo.InvariantCulture, out var blockedCount);
@@ -70,7 +70,8 @@ public sealed class TendaRouterAdapter : IDisposable
             TotalDownloadKBps: downSpeed,
             TotalUploadKBps: upSpeed,
             IsConnected: true,
-            HasInternet: hasInternet);
+            HasInternet: internetStatus.Tone == InternetConnectionTone.Connected,
+            WanConnectStatus: wanStatus);
 
         return new RouterStatusSnapshot(overview, DateTimeOffset.Now);
     }
@@ -335,7 +336,10 @@ public sealed class TendaRouterAdapter : IDisposable
 
         var isEnabled = !root.TryGetProperty("wifiEn", out var we) || !GetStr(we, "wifiEn").Equals("false", StringComparison.OrdinalIgnoreCase);
         var ssid = root.TryGetProperty("wifiBasicCfg", out var wb) ? GetStr(wb, "wifiSSID") : string.Empty;
-        var sec = root.TryGetProperty("wifiBasicCfg", out wb) ? GetStr(wb, "wifiSecurityMode") : "wpa2-psk";
+        var rawSec = (root.TryGetProperty("wifiBasicCfg", out wb) ? GetStr(wb, "wifiSecurityMode") : "wpa&wpa2")
+            .Trim()
+            .ToLowerInvariant();
+        var sec = rawSec == "wpawpa2-psk" ? "wpa&wpa2" : (string.IsNullOrEmpty(rawSec) ? "wpa&wpa2" : rawSec);
         var pwd = root.TryGetProperty("wifiBasicCfg", out wb) ? GetStr(wb, "wifiPwd") : string.Empty;
         var hide = root.TryGetProperty("wifiBasicCfg", out wb) && GetStr(wb, "wifiHideSSID").Equals("true", StringComparison.OrdinalIgnoreCase);
 

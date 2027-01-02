@@ -17,6 +17,10 @@ public sealed partial class StatusPage : Page
     private static readonly SolidColorBrush HealthyFillBrush = new(Color.FromArgb(36, 46, 204, 113));
     private static readonly SolidColorBrush HealthyLineBrush = new(Color.FromArgb(120, 46, 204, 113));
 
+    private static readonly SolidColorBrush ConnectingBrush = new(Color.FromArgb(255, 10, 132, 255));
+    private static readonly SolidColorBrush ConnectingFillBrush = new(Color.FromArgb(36, 10, 132, 255));
+    private static readonly SolidColorBrush ConnectingLineBrush = new(Color.FromArgb(120, 10, 132, 255));
+
     private static readonly SolidColorBrush ErrorBrush = new(Color.FromArgb(255, 255, 95, 87));
     private static readonly SolidColorBrush ErrorFillBrush = new(Color.FromArgb(36, 255, 95, 87));
     private static readonly SolidColorBrush ErrorLineBrush = new(Color.FromArgb(120, 255, 95, 87));
@@ -65,7 +69,8 @@ public sealed partial class StatusPage : Page
 
         var overview = _store.Overview;
         var routerReachable = overview.IsConnected && _store.ConnectionError is null;
-        var internetReachable = routerReachable && overview.HasInternet;
+        var internetStatus = overview.InternetStatus;
+        var internetTone = routerReachable ? internetStatus.Tone : InternetConnectionTone.Error;
 
         // Error InfoBar
         if (!string.IsNullOrEmpty(_store.ConnectionError))
@@ -93,12 +98,19 @@ public sealed partial class StatusPage : Page
         RouterCheckIcon.Glyph = routerReachable ? "\uE73E" : "\uE711";
 
         // Internet node & connector
-        InternetCircle.Background = internetReachable ? HealthyFillBrush : ErrorFillBrush;
-        InternetIcon.Foreground = internetReachable ? HealthyBrush : ErrorBrush;
-        InternetLineLeft.Background = internetReachable ? HealthyLineBrush : ErrorLineBrush;
-        InternetLineRight.Background = internetReachable ? HealthyLineBrush : ErrorLineBrush;
-        InternetCheckBadge.Background = internetReachable ? HealthyBrush : ErrorBrush;
-        InternetCheckIcon.Glyph = internetReachable ? "\uE73E" : "\uE711";
+        var (internetBrush, internetFill, internetLine, internetGlyph) = internetTone switch
+        {
+            InternetConnectionTone.Connected => (HealthyBrush, HealthyFillBrush, HealthyLineBrush, "\uE73E"),
+            InternetConnectionTone.Connecting => (ConnectingBrush, ConnectingFillBrush, ConnectingLineBrush, "\uE712"),
+            _ => (ErrorBrush, ErrorFillBrush, ErrorLineBrush, "\uE711")
+        };
+
+        InternetCircle.Background = internetFill;
+        InternetIcon.Foreground = internetBrush;
+        InternetLineLeft.Background = internetLine;
+        InternetLineRight.Background = internetLine;
+        InternetCheckBadge.Background = internetBrush;
+        InternetCheckIcon.Glyph = internetGlyph;
 
         // Status text
         if (!routerReachable)
@@ -106,15 +118,10 @@ public sealed partial class StatusPage : Page
             ConnectionStatusText.Text = $"Cannot reach your router at {_store.RouterHost}";
             ConnectionStatusText.Foreground = ErrorBrush;
         }
-        else if (!internetReachable)
-        {
-            ConnectionStatusText.Text = "Router is reachable, but internet connection is down";
-            ConnectionStatusText.Foreground = ErrorBrush;
-        }
         else
         {
-            ConnectionStatusText.Text = "You can access the internet";
-            ConnectionStatusText.Foreground = HealthyBrush;
+            ConnectionStatusText.Text = internetStatus.Message;
+            ConnectionStatusText.Foreground = internetBrush;
         }
 
         // Metrics

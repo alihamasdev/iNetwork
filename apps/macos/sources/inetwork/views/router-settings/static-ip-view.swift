@@ -82,9 +82,9 @@ struct StaticIPView: View {
     }
 
     private func statusRank(for res: StaticIPReservation) -> Int {
-        guard let live = store.liveDevicesByMAC[res.macAddress], !live.isBlocked else { return 2 }
-        if !live.ipAddress.isEmpty && live.ipAddress != res.ipAddress { return 1 }
-        return 0
+        let liveIP = store.liveDevicesByMAC[res.macAddress]?.ipAddress
+        let currentIP = (liveIP?.isEmpty == false ? liveIP : knownByMAC[res.macAddress]?.lastIPAddress) ?? ""
+        return currentIP == res.ipAddress ? 0 : 1
     }
 
     var body: some View {
@@ -499,9 +499,15 @@ private struct StaticIPRowView: View {
         live != nil && !(live?.isBlocked ?? false)
     }
 
-    private var isPending: Bool {
-        guard isOnline, let liveIP = live?.ipAddress, !liveIP.isEmpty else { return false }
-        return liveIP != reservation.ipAddress
+    private var currentIP: String {
+        if let liveIP = live?.ipAddress, !liveIP.isEmpty {
+            return liveIP
+        }
+        return known?.lastIPAddress ?? ""
+    }
+
+    private var isActive: Bool {
+        !currentIP.isEmpty && currentIP == reservation.ipAddress
     }
 
     private var displayName: String {
@@ -613,19 +619,19 @@ private struct StaticIPRowView: View {
 
     @ViewBuilder
     private var statusView: some View {
-        if isPending, let liveIP = live?.ipAddress {
-            Text("Pending")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.orange)
-                .help("Currently \(liveIP). Switches to \(reservation.ipAddress) when this device reconnects or the router reboots.")
-        } else if isOnline {
+        if isActive {
             Text("Active")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.green)
         } else {
-            Text("Offline")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
+            Text("Pending")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.orange)
+                .help(
+                    currentIP.isEmpty
+                        ? "Applies \(reservation.ipAddress) when this device connects or the router reboots."
+                        : "Currently \(currentIP). Switches to \(reservation.ipAddress) when this device reconnects or the router reboots."
+                )
         }
     }
 }

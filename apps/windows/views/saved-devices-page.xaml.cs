@@ -125,49 +125,25 @@ public sealed partial class SavedDevicesPage : Page
 
     private void AddSortHeader(string title, SortColumn col, int colIndex, HorizontalAlignment align)
     {
-        var isActive = _sortColumn == col;
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = align };
-        content.Children.Add(new TextBlock
-        {
-            Text = title,
-            FontSize = 12,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
-        });
-        if (isActive)
-        {
-            content.Children.Add(new FontIcon
+        var btn = SortHeaderHelper.Create(
+            title,
+            isActive: _sortColumn == col,
+            sortAscending: _sortAscending,
+            alignment: align,
+            onClick: () =>
             {
-                Glyph = _sortAscending ? "\uE70E" : "\uE70D",
-                FontSize = 9,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+                if (_sortColumn == col)
+                {
+                    _sortAscending = !_sortAscending;
+                }
+                else
+                {
+                    _sortColumn = col;
+                    _sortAscending = true;
+                }
+                BuildHeaderColumns();
+                RenderList(forceRebuild: true);
             });
-        }
-
-        var groupName = $"SavedSort_{col}";
-        var flyout = new MenuFlyout();
-        var asc = new RadioMenuFlyoutItem { Text = "Ascending Order", GroupName = groupName, IsChecked = isActive && _sortAscending };
-        asc.Click += (_, _) => { _sortColumn = col; _sortAscending = true; BuildHeaderColumns(); RenderList(forceRebuild: true); };
-        var desc = new RadioMenuFlyoutItem { Text = "Descending Order", GroupName = groupName, IsChecked = isActive && !_sortAscending };
-        desc.Click += (_, _) => { _sortColumn = col; _sortAscending = false; BuildHeaderColumns(); RenderList(forceRebuild: true); };
-        flyout.Items.Add(asc);
-        flyout.Items.Add(desc);
-        flyout.Opening += (_, _) =>
-        {
-            asc.IsChecked = _sortColumn == col && _sortAscending;
-            desc.IsChecked = _sortColumn == col && !_sortAscending;
-        };
-
-        var btn = new Button
-        {
-            Content = content,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(4, 2, 4, 2),
-            HorizontalAlignment = align,
-            Flyout = flyout
-        };
         Grid.SetColumn(btn, colIndex);
         HeaderGrid.Children.Add(btn);
     }

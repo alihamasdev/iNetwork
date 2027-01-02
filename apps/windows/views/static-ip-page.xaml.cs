@@ -1,3 +1,4 @@
+using INetwork.Controls;
 using INetwork.Models;
 using INetwork.Services;
 using Microsoft.UI.Xaml;
@@ -12,17 +13,55 @@ namespace INetwork.Views;
 
 public sealed partial class StaticIPPage : Page
 {
+    private enum SortColumn { Device, StaticIP, MacAddress, Status }
+
     private const int MaxReservations = 20;
     private NetworkStore? _store;
     private string _searchText = string.Empty;
+    private SortColumn _sortColumn = SortColumn.StaticIP;
+    private bool _sortAscending = true;
 
     private static readonly SolidColorBrush ActiveBrush = new(Color.FromArgb(255, 46, 204, 113));
     private static readonly SolidColorBrush PendingBrush = new(Color.FromArgb(255, 255, 149, 0));
-    private static readonly SolidColorBrush OfflineBrush = new(Color.FromArgb(255, 130, 130, 130));
 
     public StaticIPPage()
     {
         InitializeComponent();
+        BuildHeaderColumns();
+    }
+
+    private void BuildHeaderColumns()
+    {
+        HeaderGrid.Children.Clear();
+        AddSortHeader("Device", SortColumn.Device, 0, HorizontalAlignment.Left);
+        AddSortHeader("Static IP", SortColumn.StaticIP, 1, HorizontalAlignment.Center);
+        AddSortHeader("MAC Address", SortColumn.MacAddress, 2, HorizontalAlignment.Center);
+        AddSortHeader("Status", SortColumn.Status, 3, HorizontalAlignment.Center);
+    }
+
+    private void AddSortHeader(string title, SortColumn col, int colIndex, HorizontalAlignment align)
+    {
+        var btn = SortHeaderHelper.Create(
+            title,
+            isActive: _sortColumn == col,
+            sortAscending: _sortAscending,
+            alignment: align,
+            onClick: () =>
+            {
+                if (_sortColumn == col)
+                {
+                    _sortAscending = !_sortAscending;
+                }
+                else
+                {
+                    _sortColumn = col;
+                    _sortAscending = true;
+                }
+                BuildHeaderColumns();
+                RenderList();
+            });
+        Grid.SetColumn(btn, colIndex);
+        HeaderGrid.Children.Add(btn);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -64,12 +103,35 @@ public sealed partial class StaticIPPage : Page
         var merged = _store.GetMergedDevices().ToDictionary(m => m.MacAddress, StringComparer.OrdinalIgnoreCase);
         var q = _searchText.Trim().ToLowerInvariant();
         var filtered = string.IsNullOrEmpty(q)
-            ? all
+            ? all.ToList()
             : all.Where(r =>
                 r.IpAddress.ToLowerInvariant().Contains(q) ||
                 r.MacAddress.ToLowerInvariant().Contains(q) ||
                 r.Remark.ToLowerInvariant().Contains(q) ||
                 (merged.TryGetValue(r.MacAddress, out var m) && m.DisplayName.ToLowerInvariant().Contains(q))).ToList();
+
+        string NameFor(StaticIPReservation r) =>
+            merged.TryGetValue(r.MacAddress, out var m) ? m.DisplayName : (string.IsNullOrWhiteSpace(r.Remark) ? r.MacAddress : r.Remark);
+
+        int StatusRank(StaticIPReservation r)
+        {
+            var cur = merged.TryGetValue(r.MacAddress, out var m) ? (m.IpAddress ?? string.Empty) : string.Empty;
+            return !string.IsNullOrEmpty(cur) && string.Equals(cur, r.IpAddress, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+        }
+
+        filtered.Sort((a, b) =>
+        {
+            var cmp = _sortColumn switch
+            {
+                SortColumn.Device => string.Compare(NameFor(a), NameFor(b), StringComparison.OrdinalIgnoreCase),
+                SortColumn.StaticIP => NetworkFormatting.CompareIPStrings(a.IpAddress, b.IpAddress),
+                SortColumn.MacAddress => string.Compare(a.MacAddress, b.MacAddress, StringComparison.OrdinalIgnoreCase),
+                SortColumn.Status => StatusRank(a).CompareTo(StatusRank(b)),
+                _ => 0
+            };
+            if (cmp != 0) return _sortAscending ? cmp : -cmp;
+            return NetworkFormatting.CompareIPStrings(a.IpAddress, b.IpAddress);
+        });
 
         if (filtered.Count == 0)
         {
@@ -128,31 +190,22 @@ public sealed partial class StaticIPPage : Page
         Grid.SetColumn(macBtn, 2);
         grid.Children.Add(macBtn);
 
-        // Status: Active / Pending / Offline
-        string statusLabel;
-        SolidColorBrush dotBrush;
-        if (dev is not null && dev.IsOnline)
-        {
-            if (string.Equals(dev.IpAddress, res.IpAddress, StringComparison.OrdinalIgnoreCase))
-            {
-                statusLabel = "Active";
-                dotBrush = ActiveBrush;
-            }
-            else
-            {
-                statusLabel = "Pending";
-                dotBrush = PendingBrush;
-            }
-        }
-        else
-        {
-            statusLabel = "Offline";
-            dotBrush = OfflineBrush;
-        }
+        // Status: Active (current IP matches reservation) vs Pending (not yet applied)
+        var currentIP = dev?.IpAddress ?? string.Empty;
+        var isActive = !string.IsNullOrEmpty(currentIP) && string.Equals(currentIP, res.IpAddress, StringComparison.OrdinalIgnoreCase);
+        var statusLabel = isActive ? "Active" : "Pending";
+        var dotBrush = isActive ? ActiveBrush : PendingBrush;
 
         var statusStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         statusStack.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = dotBrush });
         statusStack.Children.Add(new TextBlock { Text = statusLabel, FontSize = 12, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        if (!isActive)
+        {
+            var tip = string.IsNullOrEmpty(currentIP)
+                ? $"Applies {res.IpAddress} when this device connects or the router reboots."
+                : $"Currently {currentIP}. Switches to {res.IpAddress} when this device reconnects or the router reboots.";
+            ToolTipService.SetToolTip(statusStack, tip);
+        }
         Grid.SetColumn(statusStack, 3);
         grid.Children.Add(statusStack);
 

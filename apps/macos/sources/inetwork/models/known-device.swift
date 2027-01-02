@@ -16,6 +16,8 @@ final class KnownDevice {
     var isBlocked: Bool
     var firstSeenAt: Date
     var lastSeenAt: Date
+    /// Comma-separated normalized gateway MACs of routers where this device has been seen.
+    var routerGatewayMACsRaw: String = ""
 
     init(
         macAddress: String,
@@ -30,7 +32,8 @@ final class KnownDevice {
         savedUploadLimitKBps: Int = 0,
         isBlocked: Bool = false,
         firstSeenAt: Date = .now,
-        lastSeenAt: Date = .now
+        lastSeenAt: Date = .now,
+        routerGatewayMAC: String? = nil
     ) {
         self.macAddress = NetworkFormatting.normalizeMAC(macAddress)
         self.customName = customName
@@ -45,6 +48,11 @@ final class KnownDevice {
         self.isBlocked = isBlocked
         self.firstSeenAt = firstSeenAt
         self.lastSeenAt = lastSeenAt
+        if let gw = routerGatewayMAC?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty {
+            self.routerGatewayMACsRaw = NetworkFormatting.normalizeMAC(gw)
+        } else {
+            self.routerGatewayMACsRaw = ""
+        }
     }
 
     var category: DeviceCategory {
@@ -78,5 +86,43 @@ final class KnownDevice {
 
     var isRandomizedMAC: Bool {
         NetworkFormatting.isRandomizedMAC(macAddress)
+    }
+
+    var routerGatewayMACs: Set<String> {
+        Set(
+            routerGatewayMACsRaw
+                .split(separator: ",")
+                .map { NetworkFormatting.normalizeMAC(String($0)) }
+                .filter { !$0.isEmpty }
+        )
+    }
+
+    func belongsTo(gatewayMAC: String) -> Bool {
+        let normalized = NetworkFormatting.normalizeMAC(gatewayMAC)
+        guard !normalized.isEmpty else { return true }
+        return routerGatewayMACs.contains(normalized)
+    }
+
+    @discardableResult
+    func addGatewayMAC(_ gatewayMAC: String?) -> Bool {
+        guard let gatewayMAC, !gatewayMAC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        let normalized = NetworkFormatting.normalizeMAC(gatewayMAC)
+        var set = routerGatewayMACs
+        guard !set.contains(normalized) else { return false }
+        set.insert(normalized)
+        routerGatewayMACsRaw = set.sorted().joined(separator: ",")
+        return true
+    }
+
+    func removeGatewayMAC(_ gatewayMAC: String?) {
+        guard let gatewayMAC, !gatewayMAC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let normalized = NetworkFormatting.normalizeMAC(gatewayMAC)
+        var set = routerGatewayMACs
+        set.remove(normalized)
+        routerGatewayMACsRaw = set.sorted().joined(separator: ",")
     }
 }

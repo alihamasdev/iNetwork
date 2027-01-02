@@ -155,31 +155,16 @@ public sealed partial class InternetPage : Page
         }
 
         ConnectionStatusSection.Visibility = Visibility.Visible;
-        var code = _snapshot.WanConnectStatus;
-        var isConnected = code.Length >= 3 && code[2] == '1';
-        var tail = code.Length >= 4 ? code[^4..] : code;
-        var suggestClone = tail == "0205" && !string.IsNullOrWhiteSpace(_snapshot.HostMac);
+        var status = new InternetConnectionStatus(_snapshot.WanConnectStatus);
+        var suggestClone = status.IsCloneMacSuggested && !string.IsNullOrWhiteSpace(_snapshot.HostMac);
 
-        if (isConnected)
+        ConnectionStatusValueText.Text = status.Message;
+        ConnectionStatusValueText.Foreground = status.Tone switch
         {
-            ConnectionStatusValueText.Text = "Connected! You can access the internet.";
-            ConnectionStatusValueText.Foreground = ConnectedBrush;
-        }
-        else if (suggestClone)
-        {
-            ConnectionStatusValueText.Text = "No response from the remote server. Try cloning your PC's MAC address.";
-            ConnectionStatusValueText.Foreground = WarningBrush;
-        }
-        else if (tail == "0101" || tail == "0201")
-        {
-            ConnectionStatusValueText.Text = "Ethernet cable is disconnected from the WAN port.";
-            ConnectionStatusValueText.Foreground = ErrorBrush;
-        }
-        else
-        {
-            ConnectionStatusValueText.Text = "Disconnected from the internet.";
-            ConnectionStatusValueText.Foreground = ErrorBrush;
-        }
+            InternetConnectionTone.Connected => ConnectedBrush,
+            InternetConnectionTone.Connecting => WarningBrush,
+            _ => ErrorBrush
+        };
 
         CloneMacButton.Visibility = suggestClone ? Visibility.Visible : Visibility.Collapsed;
     }

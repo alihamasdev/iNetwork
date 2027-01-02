@@ -1,3 +1,4 @@
+using INetwork.Controls;
 using INetwork.Models;
 using INetwork.Services;
 using Microsoft.UI.Xaml;
@@ -10,15 +11,54 @@ namespace INetwork.Views;
 
 public sealed partial class PortForwardingPage : Page
 {
+    private enum SortColumn { InternalIP, InternalPort, ExternalPort, Protocol }
+
     private const int MaxRules = 16;
     private NetworkStore? _store;
     private List<PortForwardingRule> _rules = [];
     private DhcpPoolConfig _pool = DhcpPoolConfig.Default;
     private string _searchText = string.Empty;
+    private SortColumn _sortColumn = SortColumn.InternalIP;
+    private bool _sortAscending = true;
 
     public PortForwardingPage()
     {
         InitializeComponent();
+        BuildHeaderColumns();
+    }
+
+    private void BuildHeaderColumns()
+    {
+        HeaderGrid.Children.Clear();
+        AddSortHeader("Internal IP", SortColumn.InternalIP, 0, HorizontalAlignment.Left);
+        AddSortHeader("Internal Port", SortColumn.InternalPort, 1, HorizontalAlignment.Center);
+        AddSortHeader("External Port", SortColumn.ExternalPort, 2, HorizontalAlignment.Center);
+        AddSortHeader("Protocol", SortColumn.Protocol, 3, HorizontalAlignment.Center);
+    }
+
+    private void AddSortHeader(string title, SortColumn col, int colIndex, HorizontalAlignment align)
+    {
+        var btn = SortHeaderHelper.Create(
+            title,
+            isActive: _sortColumn == col,
+            sortAscending: _sortAscending,
+            alignment: align,
+            onClick: () =>
+            {
+                if (_sortColumn == col)
+                {
+                    _sortAscending = !_sortAscending;
+                }
+                else
+                {
+                    _sortColumn = col;
+                    _sortAscending = true;
+                }
+                BuildHeaderColumns();
+                RenderList();
+            });
+        Grid.SetColumn(btn, colIndex);
+        HeaderGrid.Children.Add(btn);
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -68,9 +108,22 @@ public sealed partial class PortForwardingPage : Page
                 r.ExternalPort.ToString().Contains(q) ||
                 FormatProto(r.Protocol).ToLowerInvariant().Contains(q) ||
                 (deviceByIP.TryGetValue(r.InternalIP, out var name) && name.ToLowerInvariant().Contains(q)))
-            .OrderBy(r => r.InternalIP, Comparer<string>.Create(NetworkFormatting.CompareIPStrings))
-            .ThenBy(r => r.InternalPort)
             .ToList();
+
+        filtered.Sort((a, b) =>
+        {
+            var cmp = _sortColumn switch
+            {
+                SortColumn.InternalIP => NetworkFormatting.CompareIPStrings(a.InternalIP, b.InternalIP),
+                SortColumn.InternalPort => a.InternalPort.CompareTo(b.InternalPort),
+                SortColumn.ExternalPort => a.ExternalPort.CompareTo(b.ExternalPort),
+                SortColumn.Protocol => string.Compare(FormatProto(a.Protocol), FormatProto(b.Protocol), StringComparison.OrdinalIgnoreCase),
+                _ => 0
+            };
+            if (cmp != 0) return _sortAscending ? cmp : -cmp;
+            var ipCmp = NetworkFormatting.CompareIPStrings(a.InternalIP, b.InternalIP);
+            return ipCmp != 0 ? ipCmp : a.InternalPort.CompareTo(b.InternalPort);
+        });
 
         if (filtered.Count == 0)
         {

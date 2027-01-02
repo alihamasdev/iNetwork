@@ -42,15 +42,103 @@ public static class DeviceCategoryExtensions
     };
 }
 
+public enum InternetConnectionTone
+{
+    Connected,
+    Connecting,
+    Error
+}
+
+public readonly record struct InternetConnectionStatus(string StatusCode)
+{
+    public InternetConnectionTone Tone
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(StatusCode) || StatusCode.Length < 2)
+            {
+                return InternetConnectionTone.Error;
+            }
+            return StatusCode[1] switch
+            {
+                '3' => InternetConnectionTone.Connected,
+                '2' => InternetConnectionTone.Connecting,
+                _ => InternetConnectionTone.Error
+            };
+        }
+    }
+
+    public string MessageCode =>
+        !string.IsNullOrEmpty(StatusCode) && StatusCode.Length >= 7
+            ? StatusCode.Substring(3, 4)
+            : string.Empty;
+
+    public bool IsCloneMacSuggested => MessageCode == "0205";
+
+    public string Message => MessageCode switch
+    {
+        "0101" or "0201" or "0301" or "0501" or "0601" or "0801" =>
+            "WAN port disconnected! Please connect an Ethernet cable with Internet connectivity to the port.",
+        "0102" or "0202" or "0302" or "0502" or "0602" or "0802" =>
+            "Disconnected",
+        "0103" or "0203" =>
+            "Connecting... Detecting the Internet...",
+        "0104" or "0204" =>
+            "Connected... Accessing the Internet...",
+        "0105" =>
+            "Internet is inaccessible. Please contact your ISP.",
+        "0106" or "0206" or "0306" or "0506" or "0606" or "0806" or "1306" =>
+            "You can access the Internet.",
+        "0205" =>
+            "The router has obtained a valid IP address but cannot access the Internet. Try cloning your MAC address, reconfiguring on another computer, or contacting your ISP.",
+        "0207" or "1207" =>
+            "IP conflict! Please change the LAN IP address.",
+        "0208" or "0308" or "0508" or "0608" or "0808" or "1208" or "1308" =>
+            "Error: No response from the remote server. Please contact your ISP.",
+        "0303" or "0503" or "0603" or "0803" or "1303" =>
+            "Checking the user name and password... Please wait 1-5 minutes.",
+        "0304" or "0504" or "0604" or "0804" or "1304" =>
+            "Dial-up connection succeeded. Accessing the Internet...",
+        "0305" or "0505" or "0605" or "0805" or "1305" =>
+            "Dial-up connection succeeded but the internet is inaccessible. Please contact your ISP.",
+        "0307" or "0507" or "0607" or "0807" or "1307" =>
+            "Failed! Please confirm your user name and password and try again.",
+        "1102" or "1202" or "1302" =>
+            "No bridge in WISP mode.",
+        "1103" or "1203" =>
+            "Bridging in WISP mode...",
+        "1104" or "1204" =>
+            "Bridged successfully in WISP mode. Accessing the internet...",
+        "1105" =>
+            "Internet is inaccessible. Please contact your ISP.",
+        "1106" or "1206" =>
+            "Connected! You can access the Internet.",
+        "1107" or "1209" or "1309" or "2107" or "2209" or "2309" =>
+            "The WiFi password of the upstream device is incorrect.",
+        "1205" =>
+            "An IP address is obtained but the internet is inaccessible. Please contact your ISP.",
+        "2102" or "2202" or "2302" =>
+            "No bridge in Universal Repeater mode.",
+        "2103" or "2203" or "2303" =>
+            "Bridging in Universal Repeater mode...",
+        "2104" or "2204" or "2304" =>
+            "Bridged successfully in Universal Repeater mode.",
+        _ => string.IsNullOrEmpty(StatusCode) ? "Unknown" : $"Status code: {StatusCode}"
+    };
+}
+
 public sealed record RouterOverview(
     int OnlineCount,
     int BlockedCount,
     double TotalDownloadKBps,
     double TotalUploadKBps,
     bool IsConnected,
-    bool HasInternet)
+    bool HasInternet,
+    string WanConnectStatus = "")
 {
-    public static readonly RouterOverview Empty = new(0, 0, 0, 0, false, false);
+    public InternetConnectionStatus InternetStatus => new(WanConnectStatus);
+
+    public static readonly RouterOverview Empty = new(0, 0, 0, 0, false, false, string.Empty);
 }
 
 public sealed record RouterStatusSnapshot(
@@ -98,6 +186,33 @@ public sealed class KnownDevice
     public bool IsBlocked { get; set; }
     public DateTimeOffset FirstSeenAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset LastSeenAt { get; set; } = DateTimeOffset.Now;
+    public List<string> RouterGatewayMacs { get; set; } = [];
+
+    public bool BelongsToGateway(string? gatewayMac)
+    {
+        if (string.IsNullOrWhiteSpace(gatewayMac)) return true;
+        var normalized = NetworkFormatting.NormalizeMAC(gatewayMac);
+        return RouterGatewayMacs.Any(m => string.Equals(m, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool AddGatewayMac(string? gatewayMac)
+    {
+        if (string.IsNullOrWhiteSpace(gatewayMac)) return false;
+        var normalized = NetworkFormatting.NormalizeMAC(gatewayMac);
+        if (RouterGatewayMacs.Any(m => string.Equals(m, normalized, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+        RouterGatewayMacs.Add(normalized);
+        return true;
+    }
+
+    public void RemoveGatewayMac(string? gatewayMac)
+    {
+        if (string.IsNullOrWhiteSpace(gatewayMac)) return;
+        var normalized = NetworkFormatting.NormalizeMAC(gatewayMac);
+        RouterGatewayMacs.RemoveAll(m => string.Equals(m, normalized, StringComparison.OrdinalIgnoreCase));
+    }
 
     public string DisplayName
     {

@@ -232,9 +232,23 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             var (list, pool) = await _adapter.FetchStaticIPsAsync();
             DhcpPool = pool;
             _staticIPByMac.Clear();
+            var activeGateway = _currentGatewayMac ?? RouterFingerprintService.LookupGatewayMAC(RouterHost);
+            if (_currentGatewayMac is null && activeGateway is not null)
+            {
+                _currentGatewayMac = activeGateway;
+            }
+            var dirty = false;
             foreach (var r in list)
             {
                 _staticIPByMac[r.MacAddress] = r;
+                if (_knownByMac.TryGetValue(r.MacAddress, out var known) && known.AddGatewayMac(activeGateway))
+                {
+                    dirty = true;
+                }
+            }
+            if (dirty)
+            {
+                DeviceStore.Save(_knownByMac.Values);
             }
             StaticIPsUpdated?.Invoke(this, EventArgs.Empty);
             DevicesUpdated?.Invoke(this, EventArgs.Empty);
@@ -286,7 +300,12 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     public List<MergedDevice> GetMergedDevices()
     {
-        return _knownByMac.Values
+        var activeGateway = _currentGatewayMac;
+        var source = string.IsNullOrWhiteSpace(activeGateway)
+            ? _knownByMac.Values
+            : _knownByMac.Values.Where(k => k.BelongsToGateway(activeGateway) || _liveByMac.ContainsKey(k.MacAddress));
+
+        return source
             .Select(k => new MergedDevice(k, _liveByMac.TryGetValue(k.MacAddress, out var live) ? live : null))
             .ToList();
     }
@@ -834,16 +853,36 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
 
     public void DeleteDevice(KnownDevice device)
     {
-        _knownByMac.Remove(device.MacAddress);
+        if (!string.IsNullOrWhiteSpace(_currentGatewayMac))
+        {
+            device.RemoveGatewayMac(_currentGatewayMac);
+            if (device.RouterGatewayMacs.Count == 0)
+            {
+                _knownByMac.Remove(device.MacAddress);
+            }
+        }
+        else
+        {
+            _knownByMac.Remove(device.MacAddress);
+        }
         DeviceStore.Save(_knownByMac.Values);
         DevicesUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     private void ReconcileQosSnapshot(RouterQosSnapshot snapshot)
     {
-        // Mirror macOS baseline rule: on a brand-new install with no saved devices yet,
+        var activeGatewayMac = _currentGatewayMac ?? RouterFingerprintService.LookupGatewayMAC(RouterHost);
+        if (_currentGatewayMac is null && activeGatewayMac is not null)
+        {
+            _currentGatewayMac = activeGatewayMac;
+        }
+
+        // Mirror macOS baseline rule: on a brand-new router with no saved devices yet,
         // silently record already-connected devices without flooding notifications.
-        var shouldNotifyNewDevices = _hasCompletedInitialPoll || _knownByMac.Count > 0;
+        var scopedKnownCount = string.IsNullOrWhiteSpace(activeGatewayMac)
+            ? _knownByMac.Count
+            : _knownByMac.Values.Count(k => k.BelongsToGateway(activeGatewayMac));
+        var shouldNotifyNewDevices = _hasCompletedInitialPoll || scopedKnownCount > 0;
         var newlyDiscoveredUntrusted = new List<KnownDevice>();
 
         var dirty = false;
@@ -884,6 +923,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
                     FirstSeenAt = snapshot.FetchedAt,
                     LastSeenAt = snapshot.FetchedAt
                 };
+                known.AddGatewayMac(activeGatewayMac);
                 _knownByMac[live.MacAddress] = known;
                 dirty = true;
 
@@ -894,6 +934,7 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
             }
             else
             {
+                if (known.AddGatewayMac(activeGatewayMac)) { dirty = true; }
                 if (known.LastIPAddress != live.IpAddress) { known.LastIPAddress = live.IpAddress; dirty = true; }
                 if (known.LastRouterHostname != live.RouterHostname) { known.LastRouterHostname = live.RouterHostname; dirty = true; }
                 if (known.IsBlocked) { known.IsBlocked = false; dirty = true; }
@@ -932,19 +973,28 @@ public sealed class NetworkStore : INotifyPropertyChanged, IDisposable
                     FirstSeenAt = snapshot.FetchedAt,
                     LastSeenAt = snapshot.FetchedAt
                 };
+                known.AddGatewayMac(activeGatewayMac);
                 _knownByMac[blocked.MacAddress] = known;
                 dirty = true;
             }
-            else if (!known.IsBlocked)
+            else
             {
-                known.IsBlocked = true;
-                dirty = true;
+                if (known.AddGatewayMac(activeGatewayMac)) { dirty = true; }
+                if (!known.IsBlocked)
+                {
+                    known.IsBlocked = true;
+                    dirty = true;
+                }
             }
         }
 
-        // Sync unblocked devices & clear stale duplicate IPs on offline devices
+        // Sync unblocked devices & clear stale duplicate IPs only for devices belonging to this router
         foreach (var known in _knownByMac.Values)
         {
+            if (!string.IsNullOrWhiteSpace(activeGatewayMac) && !known.BelongsToGateway(activeGatewayMac))
+            {
+                continue;
+            }
             if (known.IsBlocked && !blockedMacs.Contains(known.MacAddress))
             {
                 known.IsBlocked = false;

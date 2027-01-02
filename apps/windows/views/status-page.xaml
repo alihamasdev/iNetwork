@@ -126,6 +126,8 @@
                             Text="Checking router connection…"
                             FontSize="13"
                             FontWeight="SemiBold"
+                            TextWrapping="Wrap"
+                            TextAlignment="Center"
                             HorizontalAlignment="Center"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>

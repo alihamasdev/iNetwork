@@ -36,8 +36,7 @@ actor TendaRouterAdapter: RouterAdapter {
 
         let stats = statusPayload.deviceStastics
         let wanStatus = statusPayload.internetStatus?.wanConnectStatus ?? ""
-        let hasInternet = wanStatus.count >= 3
-            && wanStatus[wanStatus.index(wanStatus.startIndex, offsetBy: 2)] == "1"
+        let internetStatus = InternetConnectionStatus(statusCode: wanStatus)
 
         let overview = RouterOverview(
             onlineCount: Int(stats?.statusOnlineNumber ?? "") ?? 0,
@@ -45,7 +44,8 @@ actor TendaRouterAdapter: RouterAdapter {
             totalDownloadKBps: Double(stats?.statusDownSpeed ?? "0") ?? 0,
             totalUploadKBps: Double(stats?.statusUpSpeed ?? "0") ?? 0,
             isConnected: true,
-            hasInternet: hasInternet
+            hasInternet: internetStatus.tone == .connected,
+            wanConnectStatus: wanStatus
         )
 
         return RouterStatusSnapshot(
@@ -193,10 +193,15 @@ actor TendaRouterAdapter: RouterAdapter {
             throw RouterError.invalidResponse(endpoint: "getWifi")
         }
 
+        let rawSec = (payload.wifiBasicCfg?.wifiSecurityMode ?? "wpa&wpa2")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let normalizedSec = rawSec == "wpawpa2-psk" ? "wpa&wpa2" : rawSec
+
         return WifiSettings(
             isEnabled: (payload.wifiEn?.wifiEn ?? "true").lowercased() == "true",
             ssid: payload.wifiBasicCfg?.wifiSSID ?? "",
-            securityMode: payload.wifiBasicCfg?.wifiSecurityMode ?? "wpa2-psk",
+            securityMode: normalizedSec,
             password: payload.wifiBasicCfg?.wifiPwd ?? "",
             hideSSID: (payload.wifiBasicCfg?.wifiHideSSID ?? "false").lowercased() == "true",
             mode: payload.wifiAdvCfg?.wifiMode ?? "bgn",
